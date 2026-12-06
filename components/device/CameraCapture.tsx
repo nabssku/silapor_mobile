@@ -1,13 +1,13 @@
 // =============================================
-// CAMERA CAPTURE — Modul 5: Camera Access (expo-camera)
-// Dipakai di halaman Buat Laporan untuk memotret bukti kerusakan.
+// CAMERA CAPTURE — Modul 5: Camera Access (expo-camera + expo-image-picker)
+// Dipakai di halaman Buat Laporan untuk memotret / memilih foto bukti kerusakan.
 // =============================================
 //
 // TABLE OF CONTENTS
 // 1.1 IMPORT SECTION
 // 1.2 EXPORT DEFAULT FUNCTION CameraCapture (kartu foto bukti + Modal kamera)
 //     2.1 State (isCameraOpen)
-//     2.2 Functions (openCamera, handleCaptured)
+//     2.2 Functions (openCamera, handleCaptured, pickFromGallery)
 //     2.3 Main Render (preview foto / tombol buka kamera + Modal)
 // 1.3 FUNCTION CameraScreen (isi Modal)
 //     2.1 State & Ref (permission, facing, isCapturing, cameraRef)
@@ -20,6 +20,7 @@
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Modal,
   Pressable,
@@ -29,6 +30,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraType, CameraView, useCameraPermissions } from "expo-camera";
+import * as ImagePicker from "expo-image-picker";
 import { useTheme } from "../../context/ThemeContext";
 import { errorFeedback, successFeedback, tapFeedback } from "../../functions/haptics";
 
@@ -56,6 +58,32 @@ export default function CameraCapture({ photoUri, onChange, disabled }: CameraCa
     setIsCameraOpen(false);
   };
 
+  // expo-image-picker: pilih foto yang sudah ada di galeri
+  const pickFromGallery = async (): Promise<void> => {
+    tapFeedback();
+    // a. Minta izin akses galeri
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== "granted") {
+      errorFeedback();
+      Alert.alert("Izin Galeri Ditolak", "Aktifkan izin galeri di pengaturan HP.");
+      return;
+    }
+
+    // b. Buka galeri — user bisa crop foto sebelum dipilih
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.6,
+    });
+
+    // c. canceled = true jika user menutup galeri tanpa memilih
+    if (!result.canceled) {
+      successFeedback();
+      onChange(result.assets[0].uri);
+    }
+  };
+
   // 2.3 Main Render
   return (
     <View>
@@ -76,6 +104,11 @@ export default function CameraCapture({ photoUri, onChange, disabled }: CameraCa
                 Ambil Ulang
               </Text>
             </Pressable>
+            <Pressable onPress={pickFromGallery} disabled={disabled} hitSlop={6}>
+              <Text style={{ color: theme.primary, fontWeight: "600", fontSize: 13 }}>
+                Ganti dari Galeri
+              </Text>
+            </Pressable>
             <Pressable onPress={() => onChange(null)} disabled={disabled} hitSlop={6}>
               <Text style={{ color: theme.dangerText, fontWeight: "600", fontSize: 13 }}>
                 Hapus Foto
@@ -84,25 +117,34 @@ export default function CameraCapture({ photoUri, onChange, disabled }: CameraCa
           </View>
         </View>
       ) : (
-        <Pressable
-          onPress={openCamera}
-          disabled={disabled}
-          style={{
-            height: 120,
-            backgroundColor: theme.inputBg,
-            borderRadius: 12,
-            borderWidth: 2,
-            borderColor: theme.border,
-            borderStyle: "dashed",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons name="camera-outline" size={36} color={theme.textSecondary} />
-          <Text style={{ color: theme.textSecondary, fontSize: 13, marginTop: 8 }}>
-            Tap untuk mengambil foto
-          </Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          {[
+            { icon: "camera-outline", label: "Ambil Foto", onPress: openCamera },
+            { icon: "images-outline", label: "Pilih dari Galeri", onPress: pickFromGallery },
+          ].map((item) => (
+            <Pressable
+              key={item.label}
+              onPress={item.onPress}
+              disabled={disabled}
+              style={{
+                flex: 1,
+                height: 110,
+                backgroundColor: theme.inputBg,
+                borderRadius: 12,
+                borderWidth: 2,
+                borderColor: theme.border,
+                borderStyle: "dashed",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons name={item.icon as any} size={32} color={theme.textSecondary} />
+              <Text style={{ color: theme.textSecondary, fontSize: 13, marginTop: 8 }}>
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       )}
 
       <Modal
