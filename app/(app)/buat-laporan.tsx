@@ -19,8 +19,19 @@ import { useTheme } from "../../context/ThemeContext";
 import { useReports } from "../../context/ReportContext";
 
 import { dummyCategories, dummyLocations } from "../../constants/data";
-import { Category, Location, ReportPriority } from "../../types";
+import {
+  Category,
+  DeviceLocation,
+  Location,
+  ReportAttachment,
+  ReportPriority,
+} from "../../types";
 import { validateLaporanForm } from "../../functions";
+// Modul 5 — Device Access
+import LocationPicker from "../../components/device/LocationPicker";
+import CameraCapture from "../../components/device/CameraCapture";
+import DocumentAttachmentPicker from "../../components/device/DocumentAttachmentPicker";
+import { errorFeedback, successFeedback } from "../../functions/haptics";
 
 const PRIORITIES: { label: string; value: ReportPriority }[] = [
   { label: "Rendah", value: "rendah" },
@@ -40,6 +51,10 @@ export default function BuatLaporanScreen() {
   const [priority, setPriority] = useState<ReportPriority>("sedang");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Modul 5 — hasil akses perangkat
+  const [gps, setGps] = useState<DeviceLocation | null>(null);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<ReportAttachment | null>(null);
 
   const navigateToIndex = (): void => {
     router.dismissTo("/");
@@ -47,6 +62,7 @@ export default function BuatLaporanScreen() {
 
   const showError = (title: string, message: string): void => {
     setErrorMessage(message);
+    errorFeedback();
     if (Platform.OS !== "web") {
       Alert.alert(title, message);
     }
@@ -79,6 +95,9 @@ export default function BuatLaporanScreen() {
       categoryId: selectedCategory!,
       locationId: selectedLocation!,
       priority,
+      gps,
+      photoUri,
+      attachment,
     });
     setIsSubmitting(false);
 
@@ -89,6 +108,8 @@ export default function BuatLaporanScreen() {
       );
       return;
     }
+
+    successFeedback();
 
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && typeof window.alert === "function") {
@@ -333,45 +354,27 @@ export default function BuatLaporanScreen() {
           </View>
         </View>
 
-        {/* Upload foto placeholder */}
+        {/* Modul 5 — Titik GPS (expo-location) */}
         <View style={styles.card}>
-          <Text
-            style={{
-              fontSize: 14,
-              fontWeight: "600",
-              color: theme.text,
-              marginBottom: 12,
-            }}
-          >
-            Foto Bukti (opsional)
-          </Text>
-          <Pressable
-            style={{
-              height: 120,
-              backgroundColor: theme.inputBg,
-              borderRadius: 12,
-              borderWidth: 2,
-              borderColor: theme.border,
-              borderStyle: "dashed",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name="camera-outline"
-              size={36}
-              color={theme.textSecondary}
-            />
-            <Text
-              style={{
-                color: theme.textSecondary,
-                fontSize: 13,
-                marginTop: 8,
-              }}
-            >
-              Tap untuk mengambil foto
-            </Text>
-          </Pressable>
+          <LocationPicker value={gps} onChange={setGps} disabled={isSubmitting} />
+        </View>
+
+        {/* Modul 5 — Foto Bukti (expo-camera) */}
+        <View style={styles.card}>
+          <CameraCapture
+            photoUri={photoUri}
+            onChange={setPhotoUri}
+            disabled={isSubmitting}
+          />
+        </View>
+
+        {/* Modul 5 — Dokumen Pendukung (expo-document-picker) */}
+        <View style={styles.card}>
+          <DocumentAttachmentPicker
+            value={attachment}
+            onChange={setAttachment}
+            disabled={isSubmitting}
+          />
         </View>
 
         {/* Tombol Submit */}

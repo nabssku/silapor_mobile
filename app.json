@@ -23,7 +23,20 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SiLapor membutuhkan lokasi Anda untuk menandai titik kerusakan fasilitas."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "SiLapor membutuhkan kamera untuk memotret bukti kerusakan fasilitas.",
+          "recordAudioAndroid": false
+        }
+      ]
     ]
   }
 }

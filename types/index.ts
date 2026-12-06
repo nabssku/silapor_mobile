@@ -37,12 +37,33 @@ export interface Location {
   description?: string | null;
 }
 
+// =============================================
+// MODUL 5 — Device Access
+// =============================================
+
+// Koordinat GPS yang diambil dari expo-location (LocationObject.coords)
+export interface DeviceLocation {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+}
+
+// Metadata file dari expo-document-picker (DocumentPickerAsset)
+export interface ReportAttachment {
+  name: string;
+  size: number | null;
+  mimeType: string | null;
+  uri: string;
+}
+
 // Interface Report (main data)
 export interface Report {
   readonly id: string;
   title: string;
   description: string;
   photoUrl?: string | null;
+  gps?: DeviceLocation | null;
+  attachment?: ReportAttachment | null;
   completionPhotoUrl?: string | null;
   status: ReportStatus;
   priority: ReportPriority;

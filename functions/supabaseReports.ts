@@ -5,7 +5,14 @@
 import { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { dummyCategories, dummyLocations } from "../constants/data";
-import { Report, ReportPriority, ReportStatus, UserRole } from "../types";
+import {
+  DeviceLocation,
+  Report,
+  ReportAttachment,
+  ReportPriority,
+  ReportStatus,
+  UserRole,
+} from "../types";
 
 export interface ReportRow {
   id: string;
@@ -21,6 +28,15 @@ export interface ReportRow {
   reporter_email: string | null;
   reporter_role: string | null;
   notes: string | null;
+  // Modul 5 — Device Access (nullable, lihat supabase_schema.sql bagian 4)
+  latitude?: number | null;
+  longitude?: number | null;
+  location_accuracy?: number | null;
+  photo_uri?: string | null;
+  attachment_name?: string | null;
+  attachment_size?: number | null;
+  attachment_mime_type?: string | null;
+  attachment_uri?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -31,6 +47,10 @@ export interface CreateReportInput {
   categoryId: number;
   locationId: number;
   priority?: ReportPriority;
+  // Modul 5 — Device Access
+  gps?: DeviceLocation | null;
+  photoUri?: string | null;
+  attachment?: ReportAttachment | null;
 }
 
 const VALID_ROLES: UserRole[] = ["mahasiswa", "dosen", "admin", "teknisi"];
@@ -55,8 +75,25 @@ export function mapRowToReport(row: ReportRow): Report {
     id: row.id,
     title: row.title,
     description: row.description,
-    photoUrl: null,
+    photoUrl: row.photo_uri ?? null,
     completionPhotoUrl: null,
+    gps:
+      row.latitude != null && row.longitude != null
+        ? {
+            latitude: row.latitude,
+            longitude: row.longitude,
+            accuracy: row.location_accuracy ?? null,
+          }
+        : null,
+    attachment:
+      row.attachment_name && row.attachment_uri
+        ? {
+            name: row.attachment_name,
+            size: row.attachment_size ?? null,
+            mimeType: row.attachment_mime_type ?? null,
+            uri: row.attachment_uri,
+          }
+        : null,
     status: row.status,
     priority: row.priority,
     createdAt: row.created_at,
@@ -116,25 +153,50 @@ export async function insertReportToSupabase(
   const nimNidn = (user.user_metadata?.nim_nidn as string | undefined) || "-";
   const role = resolveUserRole(user.user_metadata?.role);
 
-  const { data, error } = await supabase
+  const baseRow = {
+    user_id: user.id,
+    title: input.title.trim(),
+    description: input.description.trim(),
+    category_id: input.categoryId,
+    location_id: input.locationId,
+    priority: input.priority ?? "sedang",
+    status: "pending" as ReportStatus,
+    reporter_name: fullName,
+    reporter_nim: nimNidn,
+    reporter_email: user.email ?? "",
+    reporter_role: role,
+  };
+
+  // Modul 5 — data hasil akses perangkat (GPS, kamera, document picker)
+  const deviceRow = {
+    latitude: input.gps?.latitude ?? null,
+    longitude: input.gps?.longitude ?? null,
+    location_accuracy: input.gps?.accuracy ?? null,
+    photo_uri: input.photoUri ?? null,
+    attachment_name: input.attachment?.name ?? null,
+    attachment_size: input.attachment?.size ?? null,
+    attachment_mime_type: input.attachment?.mimeType ?? null,
+    attachment_uri: input.attachment?.uri ?? null,
+  };
+
+  let { data, error } = await supabase
     .from("reports")
-    .insert([
-      {
-        user_id: user.id,
-        title: input.title.trim(),
-        description: input.description.trim(),
-        category_id: input.categoryId,
-        location_id: input.locationId,
-        priority: input.priority ?? "sedang",
-        status: "pending",
-        reporter_name: fullName,
-        reporter_nim: nimNidn,
-        reporter_email: user.email ?? "",
-        reporter_role: role,
-      },
-    ])
+    .insert([{ ...baseRow, ...deviceRow }])
     .select()
     .single();
+
+  // Fallback: jika kolom Modul 5 belum ditambahkan di Supabase (PGRST204 =
+  // kolom tidak ditemukan), simpan laporan tanpa kolom tersebut agar fitur
+  // Modul 4 tetap berjalan. Data perangkat tetap ditampilkan secara lokal.
+  let deviceColumnsMissing = false;
+  if (error?.code === "PGRST204") {
+    deviceColumnsMissing = true;
+    ({ data, error } = await supabase
+      .from("reports")
+      .insert([baseRow])
+      .select()
+      .single());
+  }
 
   if (error || !data) {
     throw new Error(
@@ -142,7 +204,19 @@ export async function insertReportToSupabase(
     );
   }
 
-  return mapRowToReport(data as ReportRow);
+  const saved = mapRowToReport(data as ReportRow);
+  if (deviceColumnsMissing) {
+    console.warn(
+      "Kolom Modul 5 belum ada di tabel reports. Jalankan bagian 4 di supabase_schema.sql."
+    );
+    return {
+      ...saved,
+      gps: input.gps ?? null,
+      photoUrl: input.photoUri ?? null,
+      attachment: input.attachment ?? null,
+    };
+  }
+  return saved;
 }
 
 export async function updateReportStatusInSupabase(

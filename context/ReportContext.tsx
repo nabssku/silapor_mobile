@@ -11,7 +11,7 @@ import React, {
   useState,
   ReactNode,
 } from "react";
-import { Report, ReportPriority, ReportStatus, UserRole } from "../types";
+import { Report, ReportStatus, UserRole } from "../types";
 import { dummyCategories, dummyLocations } from "../constants/data";
 import { useAuth } from "./AuthContext";
 import {
@@ -90,13 +90,7 @@ export const ReportProvider = ({ children }: { children: ReactNode }) => {
     refreshReports();
   }, [user?.id, refreshReports]);
 
-  const addReport = async (data: {
-    title: string;
-    description: string;
-    categoryId: number;
-    locationId: number;
-    priority?: ReportPriority;
-  }): Promise<ActionResult> => {
+  const addReport = async (data: CreateReportInput): Promise<ActionResult> => {
     if (!user) {
       return { success: false, error: "Sesi pengguna tidak ditemukan." };
     }
@@ -112,8 +106,10 @@ export const ReportProvider = ({ children }: { children: ReactNode }) => {
       id: tempId,
       title: data.title.trim(),
       description: data.description.trim(),
-      photoUrl: null,
+      photoUrl: data.photoUri ?? null,
       completionPhotoUrl: null,
+      gps: data.gps ?? null,
+      attachment: data.attachment ?? null,
       status: "pending",
       priority: data.priority ?? "sedang",
       createdAt: nowIso,
