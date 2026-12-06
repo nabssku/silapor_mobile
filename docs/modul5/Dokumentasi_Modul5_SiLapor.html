@@ -21,6 +21,9 @@
   table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.5pt; page-break-inside: avoid; }
   th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; vertical-align: top; }
   th { background: #e0e9f7; }
+  .compact table { font-size: 9pt; }
+  .compact th, .compact td { padding: 3px 6px; }
+  .compact li { margin-bottom: 1px; }
   .page { page-break-after: always; }
   .page:last-child { page-break-after: auto; }
   .note { background: #fff7e6; border-left: 4px solid #f59e0b; padding: 7px 10px; margin: 8px 0; font-size: 9.8pt; page-break-inside: avoid; }
@@ -78,8 +81,9 @@
     <tr><td>4. Camera Access (expo-camera)</td><td>5</td></tr>
     <tr><td>5. Document Picker Access (expo-document-picker)</td><td>6</td></tr>
     <tr><td>6. Library Tambahan: Haptic Feedback (expo-haptics)</td><td>7</td></tr>
-    <tr><td>7. Integrasi ke Form Laporan dan Penyimpanan Cloud</td><td>8</td></tr>
-    <tr><td>8. Skenario Pengujian, Debugging, dan Kesimpulan</td><td>9</td></tr>
+    <tr><td>7. Library Tambahan: Galeri, Clipboard, dan Sharing</td><td>8</td></tr>
+    <tr><td>8. Integrasi ke Form Laporan dan Penyimpanan Cloud</td><td>9</td></tr>
+    <tr><td>9. Skenario Pengujian, Debugging, dan Kesimpulan</td><td>10</td></tr>
   </table>
 
   <h1 style="margin-top:22px">1. Pendahuluan dan Pemetaan Kriteria</h1>
@@ -89,6 +93,7 @@
     <li>menandai <b>titik GPS</b> lokasi kerusakan agar teknisi mudah menemukannya;</li>
     <li>memotret <b>foto bukti</b> kerusakan langsung dari kamera;</li>
     <li>melampirkan <b>dokumen pendukung</b> (PDF berita acara, surat, gambar);</li>
+    <li>memilih foto dari <b>galeri</b>, <b>menyalin</b> kode laporan, dan <b>membagikan</b> foto/dokumen ke aplikasi lain;</li>
     <li>merasakan <b>umpan balik getar</b> (haptic) sebagai konfirmasi setiap aksi.</li>
   </ul>
   <p>Semua akses perangkat dilakukan melalui pustaka Expo. Pustaka ini menjadi jembatan antara kode TypeScript dan API native Android/iOS. Aplikasi tidak mengontrol hardware secara langsung, melainkan meminta izin dan layanan kepada sistem operasi.</p>
@@ -97,7 +102,7 @@
   <table>
     <tr><th>Kriteria</th><th>Implementasi</th><th>File</th></tr>
     <tr><td>Minimal satu library Expo Device Access yang dibahas di modul</td><td>Ketiganya dipakai: <code>expo-location</code>, <code>expo-camera</code>, <code>expo-document-picker</code></td><td><code>components/device/*.tsx</code></td></tr>
-    <tr><td>Minimal satu library Expo Device Access lainnya</td><td><code>expo-haptics</code> untuk akses motor getar (Taptic Engine / Vibrator)</td><td><code>functions/haptics.ts</code></td></tr>
+    <tr><td>Minimal satu library Expo Device Access lainnya</td><td><code>expo-haptics</code> (motor getar), <code>expo-image-picker</code> (galeri), <code>expo-clipboard</code> (clipboard), <code>expo-sharing</code> (menu share OS)</td><td><code>functions/haptics.ts</code>, <code>CameraCapture.tsx</code>, <code>detail/[id].tsx</code></td></tr>
     <tr><td>Penerapan sesuai tema</td><td>Fitur dipasang di halaman Buat Laporan, hasilnya tampil di Detail Laporan dan tersimpan ke Supabase</td><td><code>app/(app)/buat-laporan.tsx</code>, <code>app/(app)/detail/[id].tsx</code></td></tr>
   </table>
 </section>
@@ -109,7 +114,7 @@
 <pre>silapor_mobile/
 ├── components/device/
 │   ├── LocationPicker.tsx            <span class="c">// expo-location (GPS)</span>
-│   ├── CameraCapture.tsx             <span class="c">// expo-camera (foto bukti)</span>
+│   ├── CameraCapture.tsx             <span class="c">// expo-camera + expo-image-picker (foto)</span>
 │   └── DocumentAttachmentPicker.tsx  <span class="c">// expo-document-picker (lampiran)</span>
 ├── functions/
 │   ├── haptics.ts                    <span class="c">// expo-haptics (library tambahan)</span>
@@ -117,8 +122,8 @@
 ├── context/ReportContext.tsx         <span class="c">// optimistic UI membawa data perangkat</span>
 ├── types/index.ts                    <span class="c">// DeviceLocation, ReportAttachment</span>
 ├── app/(app)/buat-laporan.tsx        <span class="c">// form yang memakai ketiga komponen</span>
-├── app/(app)/detail/[id].tsx         <span class="c">// menampilkan foto, GPS, lampiran</span>
-├── app.json                          <span class="c">// teks permission kamera dan lokasi</span>
+├── app/(app)/detail/[id].tsx         <span class="c">// foto, GPS, lampiran + clipboard, sharing</span>
+├── app.json                          <span class="c">// teks permission kamera, lokasi, galeri</span>
 └── supabase_schema.sql               <span class="c">// bagian 4: kolom baru Modul 5</span></pre>
 
   <h2>Alur Data Keseluruhan</h2>
@@ -126,7 +131,7 @@
     <div class="box start">User membuka halaman Buat Laporan</div><div class="arrow">▼</div>
     <div class="split">
       <div class="branch"><div class="box" style="min-width:150px">LocationPicker<br><span class="lbl">expo-location</span></div></div>
-      <div class="branch"><div class="box" style="min-width:150px">CameraCapture<br><span class="lbl">expo-camera</span></div></div>
+      <div class="branch"><div class="box" style="min-width:150px">CameraCapture<br><span class="lbl">expo-camera + image-picker</span></div></div>
       <div class="branch"><div class="box" style="min-width:150px">DocumentAttachmentPicker<br><span class="lbl">expo-document-picker</span></div></div>
     </div>
     <div class="arrow">▼ onChange(...)</div>
@@ -332,11 +337,53 @@ setIsLocating(<span class="k">true</span>);
   <div class="tip"><b>Tips demo:</b> haptic hanya terasa di HP asli (Expo Go). Di emulator atau browser tidak ada getaran.</div>
 </section>
 
+<!-- ============ IMAGE PICKER, CLIPBOARD, SHARING ============ -->
+<section class="page">
+  <h1>7. Library Tambahan: Galeri, Clipboard, dan Sharing</h1>
+  <p>Selain haptics, tiga pustaka Device Access lain ditambahkan untuk melengkapi alur foto bukti dan halaman Detail.</p>
+
+  <h2>7.1 Galeri Foto (expo-image-picker)</h2>
+  <p><b>File:</b> <code>components/device/CameraCapture.tsx</code>, fungsi <code>pickFromGallery()</code>. Kartu Foto Bukti sekarang punya dua pilihan: <b>Ambil Foto</b> (kamera) dan <b>Pilih dari Galeri</b>. Hasil keduanya masuk ke state yang sama (<code>photoUri</code>), sehingga sisa alur tidak berubah.</p>
+  <div class="flow">
+    <div class="box start">User menekan "Pilih dari Galeri"</div><div class="arrow">▼</div>
+    <div class="box">await requestMediaLibraryPermissionsAsync() → { status }</div><div class="arrow">▼</div>
+    <div class="box dec">status === "granted" ?</div>
+    <div class="split" style="margin-top:4px">
+      <div class="branch"><span class="lbl">tidak</span><div class="arrow">▼</div><div class="box bad" style="min-width:170px">errorFeedback() + Alert<br>"Izin Galeri Ditolak" → return</div></div>
+      <div class="branch"><span class="lbl">ya</span><div class="arrow">▼</div><div class="box" style="min-width:240px">await launchImageLibraryAsync({ mediaTypes, allowsEditing, aspect: [4,3], quality: 0.6 })</div><div class="arrow">▼</div><div class="box ok" style="min-width:240px">if (!result.canceled) → onChange(result.assets[0].uri)</div></div>
+    </div>
+  </div>
+  <ul>
+    <li><b>Pola sama dengan document picker:</b> hasil berupa union type dengan <code>canceled</code> dan array <code>assets</code>. Bedanya, galeri berisi data pribadi sehingga <b>wajib meminta izin</b> terlebih dahulu.</li>
+    <li><code>allowsEditing</code> dan <code>aspect: [4, 3]</code> membuka layar crop bawaan OS sebelum foto dipilih.</li>
+  </ul>
+
+  <h2>7.2 Salin Kode Laporan (expo-clipboard)</h2>
+  <p><b>File:</b> <code>app/(app)/detail/[id].tsx</code>, fungsi <code>handleCopyCode()</code>. Kode laporan di header Detail bisa ditekan untuk disalin, misalnya untuk ditempel ke chat admin.</p>
+<pre><span class="k">const</span> handleCopyCode = <span class="k">async</span> () => {
+  <span class="k">await</span> Clipboard.setStringAsync(reportCode);   <span class="c">// tulis ke clipboard sistem</span>
+  successFeedback();
+  Alert.alert(<span class="s">"Disalin"</span>, <span class="s">`Kode ${reportCode} sudah disalin ke clipboard.`</span>);
+};</pre>
+  <p>Menulis ke clipboard <b>tidak memerlukan permission</b>. Fungsinya asinkron karena berkomunikasi dengan layanan clipboard native.</p>
+
+  <h2>7.3 Bagikan Foto dan Dokumen (expo-sharing)</h2>
+  <p><b>File:</b> <code>app/(app)/detail/[id].tsx</code>, fungsi <code>handleShareFile(uri, mimeType)</code>. Tombol <b>Bagikan Foto</b> dan baris <b>Dokumen Pendukung</b> membuka menu share bawaan HP (WhatsApp, Drive, email, dan lain-lain).</p>
+  <div class="flow">
+    <div class="box start">User menekan "Bagikan Foto" / baris dokumen</div><div class="arrow">▼</div>
+    <div class="box dec">await Sharing.isAvailableAsync() ?</div><div class="arrow">▼ ya</div>
+    <div class="box dec">uri.startsWith("file://") ?<br><span class="lbl">shareAsync hanya menerima file lokal, bukan URL internet</span></div><div class="arrow">▼ ya</div>
+    <div class="box ok">await Sharing.shareAsync(uri, { mimeType, dialogTitle })</div>
+    <div class="lbl" style="margin-top:4px">Jika salah satu kondisi "tidak" → errorFeedback() + Alert, fungsi berhenti (return)</div>
+  </div>
+  <p>Dua pengecekan di awal adalah <b>guard clause</b>: kondisi gagal ditangani lebih dulu agar kode utama di bawahnya tetap sederhana dan aplikasi tidak crash.</p>
+</section>
+
 <!-- ============ INTEGRASI ============ -->
 <section class="page">
-  <h1>7. Integrasi ke Form Laporan dan Penyimpanan Cloud</h1>
-  <h2>7.1 Halaman Buat Laporan (<code>app/(app)/buat-laporan.tsx</code>)</h2>
-  <p>Kotak "Foto Bukti" yang sebelumnya hanya placeholder diganti dengan tiga komponen perangkat. Halaman induk memegang state hasilnya:</p>
+  <h1>8. Integrasi ke Form Laporan dan Penyimpanan Cloud</h1>
+  <h2>8.1 Halaman Buat Laporan (<code>app/(app)/buat-laporan.tsx</code>)</h2>
+  <p>Kotak "Foto Bukti" yang sebelumnya hanya placeholder diganti dengan tiga komponen perangkat (kamera dan galeri ada di satu komponen <code>CameraCapture</code>). Halaman induk memegang state hasilnya:</p>
 <pre><span class="k">const</span> [gps, setGps] = useState&lt;DeviceLocation | <span class="k">null</span>&gt;(<span class="k">null</span>);
 <span class="k">const</span> [photoUri, setPhotoUri] = useState&lt;string | <span class="k">null</span>&gt;(<span class="k">null</span>);
 <span class="k">const</span> [attachment, setAttachment] = useState&lt;ReportAttachment | <span class="k">null</span>&gt;(<span class="k">null</span>);
@@ -349,10 +396,10 @@ setIsLocating(<span class="k">true</span>);
 <span class="k">await</span> addReport({ title, description, categoryId, locationId, priority, gps, photoUri, attachment });</pre>
   <p>Prop <code>disabled={isSubmitting}</code> mengunci semua tombol perangkat selama laporan dikirim, sejalan dengan prinsip mencegah double submit dari Modul 4.</p>
 
-  <h2>7.2 Optimistic UI (<code>context/ReportContext.tsx</code>)</h2>
+  <h2>8.2 Optimistic UI (<code>context/ReportContext.tsx</code>)</h2>
   <p>Laporan sementara (<code>temp-…</code>) langsung membawa <code>gps</code>, <code>photoUrl</code>, dan <code>attachment</code>, sehingga data perangkat langsung tampil di daftar sebelum respons server datang. Jika insert gagal, laporan sementara dihapus (rollback).</p>
 
-  <h2>7.3 Penyimpanan ke Supabase (<code>functions/supabaseReports.ts</code>)</h2>
+  <h2>8.3 Penyimpanan ke Supabase (<code>functions/supabaseReports.ts</code>)</h2>
   <p>Tabel <code>reports</code> mendapat 8 kolom nullable baru (lihat bagian 4 di <code>supabase_schema.sql</code>): <code>latitude</code>, <code>longitude</code>, <code>location_accuracy</code>, <code>photo_uri</code>, <code>attachment_name</code>, <code>attachment_size</code>, <code>attachment_mime_type</code>, <code>attachment_uri</code>. Kebijakan RLS dari Modul 4 tetap berlaku, sehingga data perangkat hanya bisa dibaca pemilik laporan.</p>
   <div class="flow">
     <div class="box start">insertReportToSupabase(input, user)</div><div class="arrow">▼</div>
@@ -365,17 +412,17 @@ setIsLocating(<span class="k">true</span>);
   </div>
   <p><b>Fallback</b> ini menjaga fitur Modul 4 tetap berjalan walaupun migrasi database belum dijalankan, sehingga aplikasi tidak rusak hanya karena skema belum diperbarui.</p>
 
-  <h2>7.4 Halaman Detail dan Konfigurasi</h2>
+  <h2>8.4 Halaman Detail dan Konfigurasi</h2>
   <ul>
     <li><code>detail/[id].tsx</code> menampilkan foto bukti dengan <code>&lt;Image&gt;</code>, titik GPS yang bisa ditekan untuk membuka Maps, serta nama, ukuran, dan tipe dokumen.</li>
-    <li><code>app.json</code> menambahkan plugin <code>expo-location</code> dan <code>expo-camera</code> beserta teks alasan permission yang tampil di dialog izin pada build mandiri.</li>
+    <li><code>app.json</code> menambahkan plugin <code>expo-location</code>, <code>expo-camera</code>, <code>expo-image-picker</code>, dan <code>expo-sharing</code> beserta teks alasan permission yang tampil di dialog izin pada build mandiri.</li>
   </ul>
 </section>
 
 <!-- ============ TESTING ============ -->
-<section class="page">
-  <h1>8. Skenario Pengujian, Debugging, dan Kesimpulan</h1>
-  <h2>8.1 Skenario Pengujian</h2>
+<section class="page compact">
+  <h1>9. Skenario Pengujian, Debugging, dan Kesimpulan</h1>
+  <h2>9.1 Skenario Pengujian</h2>
   <table>
     <tr><th style="width:5%">No</th><th>Skenario</th><th>Hasil yang Diharapkan</th></tr>
     <tr><td>1</td><td>Halaman Buat Laporan baru dibuka</td><td>Info lokasi dan dokumen belum tampil (state masih <code>null</code>)</td></tr>
@@ -388,19 +435,22 @@ setIsLocating(<span class="k">true</span>);
     <tr><td>8</td><td>Pilih Dokumen, tekan Cancel</td><td>Tidak crash, lampiran sebelumnya tidak berubah</td></tr>
     <tr><td>9</td><td>Kirim laporan lengkap</td><td>Laporan tersimpan; detail menampilkan foto, GPS, dan lampiran</td></tr>
     <tr><td>10</td><td>Login akun lain</td><td>Laporan (termasuk data perangkat) akun pertama tidak terlihat (RLS)</td></tr>
+    <tr><td>11</td><td>Pilih dari Galeri, pilih foto lalu crop</td><td>Foto hasil crop tampil di form; Cancel tidak mengubah foto</td></tr>
+    <tr><td>12</td><td>Tekan kode laporan di header Detail</td><td>Alert "Disalin", kode bisa ditempel di aplikasi lain</td></tr>
+    <tr><td>13</td><td>Tekan Bagikan Foto / baris dokumen</td><td>Menu share bawaan HP muncul (WhatsApp, Drive, dll.)</td></tr>
   </table>
 
-  <h2>8.2 Catatan Debugging</h2>
+  <h2>9.2 Catatan Debugging</h2>
   <ul>
     <li><b>Kamera tampak kosong padahal izin sudah diberikan:</b> periksa ukuran layout. <code>CameraView</code> dan induknya harus memakai <code>flex: 1</code>.</li>
     <li><b>Izin lokasi otomatis diberikan tanpa dialog:</b> izin sudah pernah diberikan ke Expo Go di pengaturan HP. Untuk menguji skenario ditolak, cabut izin lewat Settings → Apps → Expo Go → Permissions.</li>
     <li><b>Lokasi lama didapat atau gagal:</b> pastikan GPS/Location Services HP aktif. Error ditangkap oleh <code>try/catch</code> dan ditampilkan lewat Alert.</li>
     <li><b>Error <code>PGRST204</code> di console:</b> kolom Modul 5 belum dibuat. Jalankan bagian 4 <code>supabase_schema.sql</code> di SQL Editor Supabase.</li>
-    <li><b>Foto/dokumen tidak tampil di HP lain:</b> yang disimpan adalah URI lokal perangkat, sehingga file hanya bisa dibuka di HP yang mengambilnya. Pengembangan berikutnya bisa mengunggah file ke Supabase Storage.</li>
+    <li><b>Foto/dokumen tidak tampil atau tidak bisa dibagikan di HP lain:</b> yang disimpan adalah URI lokal perangkat (<code>file://</code>), sehingga file hanya bisa dibuka dan di-share dari HP yang mengambilnya. Pengembangan berikutnya bisa mengunggah file ke Supabase Storage.</li>
   </ul>
 
-  <h2>8.3 Kesimpulan</h2>
-  <p>Pada Modul 5, SiLapor memanfaatkan empat pustaka Expo Device Access. <b>expo-location</b> dipakai untuk titik GPS, <b>expo-camera</b> untuk foto bukti dengan pergantian kamera depan/belakang, <b>expo-document-picker</b> untuk lampiran dokumen, dan <b>expo-haptics</b> untuk umpan balik getar. Pola yang konsisten di semua fitur adalah: <b>cek atau minta izin → panggil API asinkron dengan <code>await</code> → tangani kondisi gagal atau batal → simpan hasil ke state → render dengan conditional rendering</b>. Hasil akses perangkat terintegrasi penuh dengan alur Modul 4: tampil instan lewat Optimistic UI, tersimpan ke Supabase, dan terlindungi oleh Row Level Security.</p>
+  <h2>9.3 Kesimpulan</h2>
+  <p>Pada Modul 5, SiLapor memanfaatkan tujuh pustaka Expo Device Access. <b>expo-location</b> dipakai untuk titik GPS, <b>expo-camera</b> untuk foto bukti dengan pergantian kamera depan/belakang, <b>expo-document-picker</b> untuk lampiran dokumen, <b>expo-image-picker</b> untuk memilih foto dari galeri, <b>expo-clipboard</b> untuk menyalin kode laporan, <b>expo-sharing</b> untuk membagikan foto dan dokumen, serta <b>expo-haptics</b> untuk umpan balik getar. Pola yang konsisten di semua fitur adalah: <b>cek atau minta izin → panggil API asinkron dengan <code>await</code> → tangani kondisi gagal atau batal → simpan hasil ke state → render dengan conditional rendering</b>. Hasil akses perangkat terintegrasi penuh dengan alur Modul 4: tampil instan lewat Optimistic UI, tersimpan ke Supabase, dan terlindungi oleh Row Level Security.</p>
 </section>
 
 </body>

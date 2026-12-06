@@ -27,6 +27,9 @@ import {
   generateReportCode,
 } from "../../../functions";
 import { formatFileSize } from "../../../components/device/DocumentAttachmentPicker";
+import * as Clipboard from "expo-clipboard";
+import * as Sharing from "expo-sharing";
+import { errorFeedback, successFeedback, tapFeedback } from "../../../functions/haptics";
 
 export default function DetailScreen() {
   const router = useRouter();
@@ -104,6 +107,40 @@ export default function DetailScreen() {
       router.back();
     } else {
       router.replace("/");
+    }
+  };
+
+  const reportCode = generateReportCode(report.id.slice(0, 8));
+
+  // expo-clipboard: salin kode laporan ke clipboard HP
+  const handleCopyCode = async () => {
+    await Clipboard.setStringAsync(reportCode);
+    successFeedback();
+    Alert.alert("Disalin", `Kode ${reportCode} sudah disalin ke clipboard.`);
+  };
+
+  // expo-sharing: buka menu share bawaan HP untuk file lokal (foto / dokumen)
+  const handleShareFile = async (uri: string, mimeType?: string | null) => {
+    tapFeedback();
+    // a. Tidak semua platform mendukung (mis. web di browser tertentu)
+    if (!(await Sharing.isAvailableAsync())) {
+      errorFeedback();
+      Alert.alert("Tidak Didukung", "Fitur berbagi tidak tersedia di perangkat ini.");
+      return;
+    }
+    // b. shareAsync hanya menerima file lokal (file://), bukan URL internet
+    if (!uri.startsWith("file://")) {
+      errorFeedback();
+      Alert.alert("Tidak Bisa Dibagikan", "File tidak tersimpan di perangkat ini.");
+      return;
+    }
+    try {
+      await Sharing.shareAsync(uri, {
+        mimeType: mimeType ?? undefined,
+        dialogTitle: `Bagikan ${reportCode}`,
+      });
+    } catch {
+      errorFeedback();
     }
   };
 
@@ -187,11 +224,18 @@ export default function DetailScreen() {
               Detail Laporan
             </Text>
           </View>
-          <Text
-            style={{ color: theme.primaryLight, fontWeight: "bold", fontSize: 12 }}
+          <Pressable
+            onPress={handleCopyCode}
+            hitSlop={8}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           >
-            {generateReportCode(report.id.slice(0, 8))}
-          </Text>
+            <Text
+              style={{ color: theme.primaryLight, fontWeight: "bold", fontSize: 12 }}
+            >
+              {reportCode}
+            </Text>
+            <Ionicons name="copy-outline" size={14} color={theme.primaryLight} />
+          </Pressable>
         </View>
       </View>
 
@@ -339,13 +383,19 @@ export default function DetailScreen() {
           )}
           {/* Modul 5 — lampiran dari expo-document-picker */}
           {report.attachment && (
-            <InfoRow
-              icon="document-attach-outline"
-              label="Dokumen Pendukung"
-              value={`${report.attachment.name} • ${formatFileSize(
-                report.attachment.size
-              )} • ${report.attachment.mimeType ?? "-"}`}
-            />
+            <Pressable
+              onPress={() =>
+                handleShareFile(report.attachment!.uri, report.attachment!.mimeType)
+              }
+            >
+              <InfoRow
+                icon="document-attach-outline"
+                label="Dokumen Pendukung (tap untuk bagikan)"
+                value={`${report.attachment.name} • ${formatFileSize(
+                  report.attachment.size
+                )} • ${report.attachment.mimeType ?? "-"}`}
+              />
+            </Pressable>
           )}
         </View>
 
@@ -419,11 +469,31 @@ export default function DetailScreen() {
             Foto Bukti
           </Text>
           {report.photoUrl ? (
-            <Image
-              source={{ uri: report.photoUrl }}
-              style={{ width: "100%", height: 220, borderRadius: 12 }}
-              resizeMode="cover"
-            />
+            <View>
+              <Image
+                source={{ uri: report.photoUrl }}
+                style={{ width: "100%", height: 220, borderRadius: 12 }}
+                resizeMode="cover"
+              />
+              <Pressable
+                onPress={() => handleShareFile(report.photoUrl!, "image/jpeg")}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  marginTop: 10,
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: theme.primarySubtle,
+                }}
+              >
+                <Ionicons name="share-social-outline" size={18} color={theme.primary} />
+                <Text style={{ color: theme.primary, fontWeight: "600", fontSize: 13 }}>
+                  Bagikan Foto
+                </Text>
+              </Pressable>
+            </View>
           ) : (
           <View
             style={{

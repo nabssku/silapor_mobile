@@ -36,7 +36,14 @@
           "cameraPermission": "SiLapor membutuhkan kamera untuk memotret bukti kerusakan fasilitas.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SiLapor membutuhkan akses galeri untuk memilih foto bukti kerusakan fasilitas."
+        }
+      ],
+      "expo-sharing"
     ]
   }
 }
