@@ -46,3 +46,21 @@ DROP POLICY IF EXISTS "Users can delete own reports" ON public.reports;
 CREATE POLICY "Users can delete own reports"
   ON public.reports FOR DELETE
   USING (auth.uid() = user_id);
+
+-- =============================================
+-- 4. MODUL 5 — DEVICE ACCESS (GPS, Kamera, Document Picker)
+-- Kolom opsional untuk menyimpan hasil akses perangkat pada laporan.
+-- Aman dijalankan berulang kali (IF NOT EXISTS). RLS di atas tetap berlaku.
+-- =============================================
+ALTER TABLE public.reports
+  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS location_accuracy DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS photo_uri TEXT,
+  ADD COLUMN IF NOT EXISTS attachment_name TEXT,
+  ADD COLUMN IF NOT EXISTS attachment_size BIGINT,
+  ADD COLUMN IF NOT EXISTS attachment_mime_type TEXT,
+  ADD COLUMN IF NOT EXISTS attachment_uri TEXT;
+
+-- Paksa PostgREST memuat ulang skema agar kolom baru langsung dikenali
+NOTIFY pgrst, 'reload schema';

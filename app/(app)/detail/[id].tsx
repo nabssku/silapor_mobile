@@ -5,6 +5,8 @@
 import {
   ActivityIndicator,
   Alert,
+  Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -24,6 +26,7 @@ import {
   getPriorityColor,
   generateReportCode,
 } from "../../../functions";
+import { formatFileSize } from "../../../components/device/DocumentAttachmentPicker";
 
 export default function DetailScreen() {
   const router = useRouter();
@@ -314,6 +317,36 @@ export default function DetailScreen() {
               value={report.notes}
             />
           )}
+          {/* Modul 5 — titik GPS dari expo-location */}
+          {report.gps && (
+            <Pressable
+              onPress={() =>
+                Linking.openURL(
+                  `https://www.google.com/maps/search/?api=1&query=${report.gps!.latitude},${report.gps!.longitude}`
+                )
+              }
+            >
+              <InfoRow
+                icon="navigate-outline"
+                label="Titik GPS (tap untuk buka Maps)"
+                value={`${report.gps.latitude.toFixed(6)}, ${report.gps.longitude.toFixed(6)}${
+                  report.gps.accuracy != null
+                    ? ` (± ${Math.round(report.gps.accuracy)} m)`
+                    : ""
+                }`}
+              />
+            </Pressable>
+          )}
+          {/* Modul 5 — lampiran dari expo-document-picker */}
+          {report.attachment && (
+            <InfoRow
+              icon="document-attach-outline"
+              label="Dokumen Pendukung"
+              value={`${report.attachment.name} • ${formatFileSize(
+                report.attachment.size
+              )} • ${report.attachment.mimeType ?? "-"}`}
+            />
+          )}
         </View>
 
         {/* Aksi Cloud (Optimistic Update & Delete) */}
@@ -373,7 +406,7 @@ export default function DetailScreen() {
           </Pressable>
         </View>
 
-        {/* Placeholder foto */}
+        {/* Foto bukti — Modul 5 (expo-camera) */}
         <View style={styles.card}>
           <Text
             style={{
@@ -385,6 +418,13 @@ export default function DetailScreen() {
           >
             Foto Bukti
           </Text>
+          {report.photoUrl ? (
+            <Image
+              source={{ uri: report.photoUrl }}
+              style={{ width: "100%", height: 220, borderRadius: 12 }}
+              resizeMode="cover"
+            />
+          ) : (
           <View
             style={{
               height: 160,
@@ -412,6 +452,7 @@ export default function DetailScreen() {
               Belum ada foto yang diunggah
             </Text>
           </View>
+          )}
         </View>
       </ScrollView>
     </View>
