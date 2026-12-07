@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
 import { UserRole } from "../../types";
@@ -27,6 +28,7 @@ const ROLE_OPTIONS: { label: string; value: UserRole }[] = [
 ];
 
 export default function LoginScreen() {
+  const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
   const { signIn, signUp } = useAuth();
 
@@ -37,6 +39,9 @@ export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  //tambahan
+  const [prodi, setProdi] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -80,6 +85,12 @@ export default function LoginScreen() {
       return;
     }
 
+    //Error Message
+    if (isRegistering && !prodi) {
+      setErrorMessage("Pastikan Sudah mengisi Prodi!");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       if (isRegistering) {
@@ -89,6 +100,7 @@ export default function LoginScreen() {
           fullName: cleanName,
           nimNidn: cleanNim,
           role,
+          prodi,
         });
 
         if (result.error) {
@@ -294,7 +306,36 @@ export default function LoginScreen() {
                   marginBottom: 14,
                 }}
               />
-
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "600",
+                  color: theme.text,
+                  marginBottom: 6,
+                }}
+              >
+                Prodi
+              </Text>
+              <TextInput
+                value={prodi}
+                onChangeText={setProdi}
+                placeholder="Prodi kamu"
+                placeholderTextColor={theme.textMuted}
+                autoCapitalize="none"
+                //auto correk
+                autoCorrect={false}
+                editable={!isSubmitting}
+                style={{
+                  backgroundColor: theme.inputBg,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                  borderRadius: 12,
+                  padding: 13,
+                  fontSize: 14,
+                  color: theme.text,
+                  marginBottom: 14,
+                }}
+              />
               <Text
                 style={{
                   fontSize: 13,
@@ -308,7 +349,7 @@ export default function LoginScreen() {
               <TextInput
                 value={nimNidn}
                 onChangeText={setNimNidn}
-                placeholder="Contoh: 202410370110357"
+                placeholder="202410370110357"
                 placeholderTextColor={theme.textMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -390,10 +431,11 @@ export default function LoginScreen() {
           <TextInput
             value={email}
             onChangeText={setEmail}
-            placeholder="nama@umm.ac.id"
+            placeholder="email kamu"
             placeholderTextColor={theme.textMuted}
             keyboardType="email-address"
             autoCapitalize="none"
+            //auto correk
             autoCorrect={false}
             editable={!isSubmitting}
             style={{
@@ -446,6 +488,7 @@ export default function LoginScreen() {
                 color: theme.text,
               }}
             />
+
             <Pressable
               onPress={() => setShowPassword((prev) => !prev)}
               hitSlop={8}
@@ -458,6 +501,7 @@ export default function LoginScreen() {
               />
             </Pressable>
           </View>
+
 
           <Pressable
             onPress={handleAuth}
@@ -510,6 +554,28 @@ export default function LoginScreen() {
               <Text style={{ color: theme.primary, fontWeight: "700" }}>
                 {isRegistering ? "Masuk di sini" : "Daftar di sini"}
               </Text>
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push("/tentang" as any)}
+            disabled={isSubmitting}
+            style={{
+              marginTop: 10,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              paddingVertical: 6,
+            }}
+          >
+            <Ionicons
+              name="information-circle-outline"
+              size={16}
+              color={theme.textSecondary}
+            />
+            <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+              Tentang SiLapor
             </Text>
           </Pressable>
         </View>

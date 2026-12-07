@@ -20,6 +20,9 @@ interface SignUpParams {
   fullName: string;
   nimNidn: string;
   role?: UserRole;
+
+  //tambahan
+  prodi: string;
 }
 
 interface AuthActionResult {
@@ -33,6 +36,7 @@ interface AuthContextType {
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<AuthActionResult>;
   signUp: (params: SignUpParams) => Promise<AuthActionResult>;
+
   signOut: () => Promise<void>;
 }
 
@@ -103,11 +107,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     password,
     fullName,
     nimNidn,
+    prodi,
     role = "mahasiswa",
   }: SignUpParams): Promise<AuthActionResult> => {
     const cleanEmail = email.trim();
     const cleanName = fullName.trim();
     const cleanNim = nimNidn.trim();
+
+    //Tambahan prodi
+    const cleanProdi = prodi.trim();
 
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
@@ -117,6 +125,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           full_name: cleanName,
           nim_nidn: cleanNim,
           role,
+          prodi,
         },
       },
     });

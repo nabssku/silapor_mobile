@@ -74,6 +74,8 @@ const welcomeTime = (
   nama: string,
   roleLabel: string,
   nimNidn: string,
+  //tambahan
+  prodi: string,
   styles: any,
   theme: ThemeColors
 ) => {
@@ -90,6 +92,9 @@ const welcomeTime = (
       </Text>
       <Text style={styles.headerSubtitle} numberOfLines={2}>
         {roleLabel} · {nimNidn}
+      </Text>
+      <Text style={styles.headerSubtitle} numberOfLines={1}>
+        Fakultas {prodi}
       </Text>
     </View>
   );
@@ -232,6 +237,7 @@ export default function HomeScreen() {
     (user?.user_metadata?.nim_nidn as string | undefined) ||
     user?.email ||
     "-";
+  const prodi = (user?.user_metadata?.prodi as string | "Belum Memilih");
   const initials = getInitials(displayName);
 
   const performSignOut = async () => {
@@ -371,7 +377,7 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {welcomeTime(displayName, roleLabel, nimNidn, styles, theme)}
+          {welcomeTime(displayName, roleLabel, nimNidn, prodi, styles, theme)}
 
           {/* ===== STATS ROW ===== */}
           <View style={styles.statsRow}>
@@ -519,7 +525,30 @@ export default function HomeScreen() {
           >
             {user?.email || "Sistem Pelaporan Fasilitas Kampus UMM"}
           </Text>
-
+          <Pressable
+            onPress={() => navigateTo("/tentang")}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              marginTop: 8,
+            }}
+          >
+            <Ionicons
+              name="information-circle-outline"
+              size={14}
+              color={theme.primary}
+            />
+            <Text
+              style={{
+                fontSize: 12,
+                color: theme.primary,
+                fontWeight: "600",
+              }}
+            >
+              Tentang SiLapor
+            </Text>
+          </Pressable>
         </View>
       </ScrollView>
 

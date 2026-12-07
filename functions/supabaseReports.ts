@@ -133,6 +133,8 @@ export async function fetchUserReportsFromSupabase(): Promise<Report[]> {
   const { data, error } = await supabase
     .from("reports")
     .select("*")
+
+    //buat descending
     .order("created_at", { ascending: false });
 
   if (error) {

@@ -18,6 +18,8 @@ import { ReportProvider } from "../context/ReportContext";
 // @ts-ignore
 import "../constants/theme.css";
 
+const PUBLIC_ROUTES = ["tentang"];
+
 function AppNavigation() {
   const { isDark, theme } = useTheme();
   const { session, isLoading } = useAuth();
@@ -26,18 +28,20 @@ function AppNavigation() {
   const rootNavigationState = useRootNavigationState();
 
   const inAuthGroup = segments[0] === "(auth)";
+  const inPublicRoute = PUBLIC_ROUTES.includes(segments[0]);
   const isNavReady = Boolean(rootNavigationState?.key);
   const needsRedirect =
     isNavReady &&
     !isLoading &&
-    ((!session && !inAuthGroup) || (Boolean(session) && inAuthGroup));
+    ((!session && !inAuthGroup && !inPublicRoute) ||
+      (Boolean(session) && inAuthGroup));
 
   useEffect(() => {
     // RULE 1: Tahan navigasi jika Auth masih loading atau navigator belum siap
     if (isLoading || !isNavReady) return;
 
-    // RULE 2: Belum login & mencoba masuk area aplikasi -> arahkan ke login
-    if (!session && !inAuthGroup) {
+    // RULE 2: Belum login & mencoba masuk area aplikasi (selain auth & rute publik) -> arahkan ke login
+    if (!session && !inAuthGroup && !inPublicRoute) {
       router.replace("/(auth)/login");
       return;
     }
@@ -46,7 +50,7 @@ function AppNavigation() {
     if (session && inAuthGroup) {
       router.replace("/(app)" as any);
     }
-  }, [session, isLoading, inAuthGroup, isNavReady, router]);
+  }, [session, isLoading, inAuthGroup, inPublicRoute, isNavReady, router]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -59,6 +63,7 @@ function AppNavigation() {
       >
         <Stack.Screen name="(app)" />
         <Stack.Screen name="(auth)" />
+        <Stack.Screen name="tentang" />
       </Stack>
 
       {/* Anti-flicker shield saat pengecekan token SecureStore atau proses redirect */}
