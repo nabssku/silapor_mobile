@@ -104,7 +104,14 @@ export const getPriorityColor = (priority: ReportPriority): { bg: string; text: 
 
 // Custom function: Generate ID laporan pendek
 export const generateReportCode = (id: string): string => {
-  const short = id.replace("rpt-", "").toUpperCase().padStart(4, "0");
+  // ID Supabase berupa UUID 36 karakter — cukup ambil 8 karakter pertama
+  // agar kode tetap pendek dan tidak merusak layout kartu di layar HP.
+  const short = id
+    .replace("rpt-", "")
+    .split("-")[0]
+    .slice(0, 8)
+    .toUpperCase()
+    .padStart(4, "0");
   return `#RPT-${short}`;
 };
 

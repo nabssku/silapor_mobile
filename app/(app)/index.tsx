@@ -77,15 +77,18 @@ const welcomeTime = (
   styles: any,
   theme: ThemeColors
 ) => {
+  // Nama & NIM dirender di bawah baris tombol agar memakai lebar penuh layar HP
   return (
-    <View style={{ flex: 1, paddingRight: 10 }}>
-      <Text style={{ color: theme.textMuted, fontSize: 14 }}>
-        Halo, Selamat {getGreeting()}
-      </Text>
-      <Text style={styles.headerTitle} numberOfLines={1}>
+    <View style={{ marginTop: 10 }}>
+      <Text
+        style={[styles.headerTitle, { fontSize: 22 }]}
+        numberOfLines={2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+      >
         {nama}
       </Text>
-      <Text style={styles.headerSubtitle} numberOfLines={1}>
+      <Text style={styles.headerSubtitle} numberOfLines={2}>
         {roleLabel} · {nimNidn}
       </Text>
     </View>
@@ -124,10 +127,13 @@ const ReportCard = ({ item }: { item: Report }) => {
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
+            gap: 8,
           }}
         >
           <Text
+            numberOfLines={1}
             style={{
+              flex: 1,
               fontSize: 11,
               color: theme.textSecondary,
               fontWeight: "500",
@@ -136,7 +142,10 @@ const ReportCard = ({ item }: { item: Report }) => {
             {generateReportCode(item.id)}
           </Text>
           <View
-            style={[styles.badge, { backgroundColor: statusColor.bg }]}
+            style={[
+              styles.badge,
+              { backgroundColor: statusColor.bg, flexShrink: 0 },
+            ]}
           >
             <Text style={[styles.badgeText, { color: statusColor.text }]}>
               {getStatusLabel(item.status)}
@@ -156,8 +165,10 @@ const ReportCard = ({ item }: { item: Report }) => {
           style={{
             flexDirection: "row",
             alignItems: "center",
+            flexWrap: "wrap",
             marginTop: 8,
-            gap: 12,
+            columnGap: 12,
+            rowGap: 4,
           }}
         >
           {item.location && (
@@ -278,7 +289,12 @@ export default function HomeScreen() {
               alignItems: "center",
             }}
           >
-            {welcomeTime(displayName, roleLabel, nimNidn, styles, theme)}
+            <Text
+              style={{ flex: 1, color: theme.textMuted, fontSize: 14 }}
+              numberOfLines={1}
+            >
+              Halo, Selamat {getGreeting()}
+            </Text>
 
             {/* Header Right: Theme Switcher + Sign Out + Avatar */}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -354,6 +370,8 @@ export default function HomeScreen() {
               </View>
             </View>
           </View>
+
+          {welcomeTime(displayName, roleLabel, nimNidn, styles, theme)}
 
           {/* ===== STATS ROW ===== */}
           <View style={styles.statsRow}>
@@ -486,7 +504,7 @@ export default function HomeScreen() {
                     Buat laporan baru untuk akun ini dan simpan langsung ke Supabase.
                   </Text>
                 </View>
-              ) : null
+              ) : undefined
             }
           />
         </View>
