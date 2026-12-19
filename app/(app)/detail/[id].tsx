@@ -580,7 +580,7 @@ export default function DetailScreen() {
             }}
           >
             {scheduledNotifId
-              ? "Pengingat aktif — notifikasi akan berbunyi dalam 10 detik."
+              ? "Pengingat aktif, notifikasi akan berbunyi dalam 10 detik."
               : "Atur notifikasi pengingat lokal agar tidak lupa memantau status perbaikan."}
           </Text>
 
