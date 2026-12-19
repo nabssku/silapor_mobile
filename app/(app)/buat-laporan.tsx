@@ -1,5 +1,5 @@
 // =============================================
-// HALAMAN BUAT LAPORAN (Form + Cloud Insert + Optimistic UI)
+// HALAMAN BUAT LAPORAN (Form + Cloud Insert + Optimistic UI + Modul 6 Notif)
 // =============================================
 
 import {
@@ -32,6 +32,11 @@ import LocationPicker from "../../components/device/LocationPicker";
 import CameraCapture from "../../components/device/CameraCapture";
 import DocumentAttachmentPicker from "../../components/device/DocumentAttachmentPicker";
 import { errorFeedback, successFeedback } from "../../functions/haptics";
+// Modul 6 — Notifications
+import {
+  notifyTechniciansNewReport,
+  sendLocalReportSubmittedNotification,
+} from "../../lib/notificationService";
 
 const PRIORITIES: { label: string; value: ReportPriority }[] = [
   { label: "Rendah", value: "rendah" },
@@ -110,6 +115,18 @@ export default function BuatLaporanScreen() {
     }
 
     successFeedback();
+
+    // Modul 6: Notif lokal instan (tap -> detail laporan) + Remote Push ke semua Teknisi
+    if (result.report) {
+      const saved = result.report;
+      void sendLocalReportSubmittedNotification(saved.id, saved.title);
+      void notifyTechniciansNewReport({
+        reportId: saved.id,
+        title: saved.title,
+        locationName: saved.location?.name,
+        reporterName: saved.reporter?.name,
+      });
+    }
 
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && typeof window.alert === "function") {

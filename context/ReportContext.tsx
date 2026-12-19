@@ -25,6 +25,7 @@ import {
 interface ActionResult {
   success: boolean;
   error?: string;
+  report?: Report;
 }
 
 interface ReportContextType {
@@ -148,7 +149,7 @@ export const ReportProvider = ({ children }: { children: ReactNode }) => {
       setReports((prev) =>
         prev.map((item) => (item.id === tempId ? savedReport : item))
       );
-      return { success: true };
+      return { success: true, report: savedReport };
     } catch (error) {
       // Rollback jika insert ke Supabase gagal
       setReports((prev) => prev.filter((item) => item.id !== tempId));
@@ -182,7 +183,7 @@ export const ReportProvider = ({ children }: { children: ReactNode }) => {
       setReports((prev) =>
         prev.map((item) => (item.id === id ? updated : item))
       );
-      return { success: true };
+      return { success: true, report: updated };
     } catch (error) {
       // Rollback ke state sebelum update
       setReports(previousReports);

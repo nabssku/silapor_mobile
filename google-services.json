@@ -1,0 +1,69 @@
+{
+  "project_info": {
+    "project_number": "1012630592647",
+    "firebase_url": "https://todolist-2db9d-default-rtdb.firebaseio.com",
+    "project_id": "todolist-2db9d",
+    "storage_bucket": "todolist-2db9d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1012630592647:android:603aff43d7a3feb567ec22",
+        "android_client_info": {
+          "package_name": "com.radya.codelab"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1012630592647-1bk3dgvfvnp3dsk8csef73ofkv97j1qq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDfNRDdGnTKhJ5bGMvwQTDm1IuuHy6zofw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1012630592647-1bk3dgvfvnp3dsk8csef73ofkv97j1qq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1012630592647:android:1dac15cf041a113a67ec22",
+        "android_client_info": {
+          "package_name": "com.silapor.mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1012630592647-1bk3dgvfvnp3dsk8csef73ofkv97j1qq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDfNRDdGnTKhJ5bGMvwQTDm1IuuHy6zofw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1012630592647-1bk3dgvfvnp3dsk8csef73ofkv97j1qq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

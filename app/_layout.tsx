@@ -1,10 +1,10 @@
 // =============================================
-// ROOT LAYOUT — Navigasi Page, AuthProvider & Route Protection Guard (Modul 4)
-// Menerapkan: AuthContext, useSegments() Route Guard, & Anti-Flicker Loading Shield
+// ROOT LAYOUT — Navigasi Page, AuthProvider, Route Guard + Role Routing (Modul 4)
+// & Notification Lifecycle Listeners + Deep Linking (Modul 6)
 // =============================================
 
-import { useEffect } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
 import {
   Stack,
   useRootNavigationState,
@@ -12,30 +12,67 @@ import {
   useSegments,
 } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import * as Notifications from "expo-notifications";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { AuthProvider, useAuth } from "../context/AuthContext";
-import { ReportProvider } from "../context/ReportContext";
+import { ReportProvider, useReports } from "../context/ReportContext";
+import {
+  NotificationRouteData,
+  registerAndSyncPushToken,
+} from "../lib/notificationService";
 // @ts-ignore
 import "../constants/theme.css";
 
 const PUBLIC_ROUTES = ["tentang"];
 
+function resolveNotificationScreen(rawData: unknown): string {
+  const data = (rawData ?? {}) as NotificationRouteData;
+  if (typeof data.screen === "string" && data.screen.startsWith("/")) {
+    return data.screen;
+  }
+  if (typeof data.reportId === "string" && data.reportId.length > 0) {
+    return `/(app)/detail/${data.reportId}`;
+  }
+  return "/(app)";
+}
+
 function AppNavigation() {
   const { isDark, theme } = useTheme();
   const { session, isLoading } = useAuth();
+  const { refreshReports } = useReports();
   const segments = useSegments();
   const router = useRouter();
   const rootNavigationState = useRootNavigationState();
 
-  const inAuthGroup = segments[0] === "(auth)";
-  const inPublicRoute = PUBLIC_ROUTES.includes(segments[0]);
+  const [pendingScreen, setPendingScreen] = useState<string | null>(null);
+  const notificationListener = useRef<Notifications.EventSubscription | null>(
+    null
+  );
+  const responseListener = useRef<Notifications.EventSubscription | null>(null);
+  const handledResponseIdRef = useRef<string | null>(null);
+
+  const segmentList = segments as readonly string[];
+  const seg0 = segmentList[0];
+  const seg1 = segmentList[1];
+
+  const userRole =
+    (session?.user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
+  const isTechnician = userRole === "teknisi";
+  const defaultHomeRoute = isTechnician ? "/(app)/teknisi" : "/(app)";
+
+  const inAuthGroup = seg0 === "(auth)";
+  const inPublicRoute = seg0 ? PUBLIC_ROUTES.includes(seg0) : false;
+  const isOnAppHome = seg0 === "(app)" && (!seg1 || seg1 === "index");
+  const isOnTechnicianHome = seg0 === "(app)" && seg1 === "teknisi";
   const isNavReady = Boolean(rootNavigationState?.key);
+
   const needsRedirect =
     isNavReady &&
     !isLoading &&
     ((!session && !inAuthGroup && !inPublicRoute) ||
-      (Boolean(session) && inAuthGroup));
+      (Boolean(session) && (inAuthGroup || (isTechnician && isOnAppHome))));
 
+  // Route Protection Guard & Role-Based Home Redirect
   useEffect(() => {
     // RULE 1: Tahan navigasi jika Auth masih loading atau navigator belum siap
     if (isLoading || !isNavReady) return;
@@ -46,11 +83,120 @@ function AppNavigation() {
       return;
     }
 
-    // RULE 3: Sudah login & masih berada di halaman auth -> arahkan ke aplikasi
-    if (session && inAuthGroup) {
-      router.replace("/(app)" as any);
+    // RULE 3: Sudah login di halaman auth, atau teknisi berada di beranda pelapor -> arahkan ke beranda sesuai role
+    if (session && (inAuthGroup || (isTechnician && isOnAppHome))) {
+      router.replace(defaultHomeRoute as any);
     }
-  }, [session, isLoading, inAuthGroup, inPublicRoute, isNavReady, router]);
+  }, [
+    session,
+    isLoading,
+    inAuthGroup,
+    inPublicRoute,
+    isTechnician,
+    isOnAppHome,
+    defaultHomeRoute,
+    isNavReady,
+    router,
+  ]);
+
+  // Registrasi & sinkronisasi ExponentPushToken otomatis setelah login (Modul 6)
+  useEffect(() => {
+    if (!session?.user?.id || Platform.OS === "web") return;
+    registerAndSyncPushToken();
+  }, [session?.user?.id]);
+
+  // Listener Siklus Hidup Notifikasi: Cold-Start, Foreground, & Background Tap (Modul 6)
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    const handleNotificationResponse = (
+      response: Notifications.NotificationResponse | null
+    ) => {
+      if (!response) return;
+
+      const responseId = response.notification.request.identifier;
+      if (handledResponseIdRef.current === responseId) return;
+      handledResponseIdRef.current = responseId;
+
+      const data = response.notification.request.content.data;
+      const targetScreen = resolveNotificationScreen(data);
+      console.log("[SiLapor Notif] Ketukan diterima, target:", targetScreen);
+      setPendingScreen(targetScreen);
+    };
+
+    // 1. Cold-Start: aplikasi dibuka dari kondisi mati dengan mengetuk notifikasi
+    Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) {
+        console.log("[SiLapor Notif] App diluncurkan dari Cold-Start");
+        handleNotificationResponse(response);
+      }
+    });
+
+    // 2. Foreground: notifikasi tiba saat aplikasi sedang dibuka di layar
+    notificationListener.current =
+      Notifications.addNotificationReceivedListener((notification) => {
+        console.log(
+          "[SiLapor Notif] Notifikasi foreground masuk:",
+          notification.request.content
+        );
+        // Segarkan data laporan otomatis jika ada laporan baru / update status
+        if (session?.user?.id) {
+          refreshReports();
+        }
+      });
+
+    // 3. Background / Foreground Tap: pengguna mengetuk banner notifikasi
+    responseListener.current =
+      Notifications.addNotificationResponseReceivedListener((response) => {
+        if (session?.user?.id) {
+          refreshReports();
+        }
+        handleNotificationResponse(response);
+      });
+
+    // 4. Cleanup subscription agar tidak terjadi memory leak
+    return () => {
+      notificationListener.current?.remove();
+      responseListener.current?.remove();
+    };
+  }, [session?.user?.id, refreshReports]);
+
+  // Eksekusi navigasi tertunda setelah navigator, sesi autentikasi, & beranda role siap
+  useEffect(() => {
+    if (
+      !pendingScreen ||
+      !isNavReady ||
+      isLoading ||
+      !session ||
+      inAuthGroup ||
+      (isTechnician && isOnAppHome)
+    ) {
+      return;
+    }
+
+    const target =
+      pendingScreen === "/(app)" && isTechnician
+        ? "/(app)/teknisi"
+        : pendingScreen;
+
+    setPendingScreen(null);
+
+    if (target === "/(app)/teknisi" && isOnTechnicianHome) {
+      return;
+    }
+
+    router.push(target as any);
+  }, [
+    pendingScreen,
+    isNavReady,
+    isLoading,
+    session,
+    inAuthGroup,
+    isTechnician,
+    isOnAppHome,
+    isOnTechnicianHome,
+    router,
+  ]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -66,7 +212,7 @@ function AppNavigation() {
         <Stack.Screen name="tentang" />
       </Stack>
 
-      {/* Anti-flicker shield saat pengecekan token SecureStore atau proses redirect */}
+      {/* Anti-flicker shield saat pengecekan token SecureStore atau redirect role */}
       {(isLoading || !isNavReady || needsRedirect) && (
         <View
           style={{

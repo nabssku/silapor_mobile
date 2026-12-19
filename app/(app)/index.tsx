@@ -1,7 +1,7 @@
 // =============================================
 // HOME SCREEN — Dashboard SiLapor (Protected Route)
 // Menerapkan: Auth Profile Dinamis, Sign Out, Cloud Reports Sync,
-//   Pull-to-Refresh, Loop (map), FlatList, & Dynamic Theme
+//   Pull-to-Refresh, Loop (map), FlatList, Dynamic Theme, & Role Guard Teknisi
 // =============================================
 
 import {
@@ -40,10 +40,7 @@ const renderStatCard = (
   styles: any
 ) => {
   return (
-    <View
-      style={[styles.statCard, { backgroundColor: color }]}
-      key={label}
-    >
+    <View style={[styles.statCard, { backgroundColor: color }]} key={label}>
       <Text style={styles.statNumber}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
@@ -74,10 +71,9 @@ const welcomeTime = (
   nama: string,
   roleLabel: string,
   nimNidn: string,
-  //tambahan
   prodi: string,
   styles: any,
-  theme: ThemeColors
+  _theme: ThemeColors
 ) => {
   // Nama & NIM dirender di bawah baris tombol agar memakai lebar penuh layar HP
   return (
@@ -94,7 +90,7 @@ const welcomeTime = (
         {roleLabel} · {nimNidn}
       </Text>
       <Text style={styles.headerSubtitle} numberOfLines={1}>
-        Fakultas {prodi}
+        {prodi ? `Fakultas ${prodi}` : "Fakultas belum diisi"}
       </Text>
     </View>
   );
@@ -220,13 +216,30 @@ export default function HomeScreen() {
   const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
-  const {
-    reports,
-    isLoadingReports,
-    reportsError,
-    refreshReports,
-  } = useReports();
+  const { reports, isLoadingReports, reportsError, refreshReports } =
+    useReports();
   const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const userRole =
+    (user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
+  const isTechnician = userRole === "teknisi";
+
+  // Redirect dikelola terpusat di app/_layout.tsx agar tidak bentrok dengan cold-start notifikasi
+  if (isTechnician) {
+    return (
+      <View
+        style={[
+          styles.container,
+          { alignItems: "center", justifyContent: "center", gap: 12 },
+        ]}
+      >
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+          Membuka Panel Teknisi...
+        </Text>
+      </View>
+    );
+  }
 
   const displayName =
     (user?.user_metadata?.full_name as string | undefined) ||
@@ -237,7 +250,7 @@ export default function HomeScreen() {
     (user?.user_metadata?.nim_nidn as string | undefined) ||
     user?.email ||
     "-";
-  const prodi = (user?.user_metadata?.prodi as string | "Belum Memilih");
+  const prodi = (user?.user_metadata?.prodi as string | undefined)?.trim() || "";
   const initials = getInitials(displayName);
 
   const performSignOut = async () => {
@@ -483,7 +496,12 @@ export default function HomeScreen() {
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
               !isLoadingReports ? (
-                <View style={[styles.card, { alignItems: "center", paddingVertical: 24 }]}>
+                <View
+                  style={[
+                    styles.card,
+                    { alignItems: "center", paddingVertical: 24 },
+                  ]}
+                >
                   <Ionicons
                     name="document-text-outline"
                     size={36}
@@ -507,7 +525,8 @@ export default function HomeScreen() {
                       marginTop: 4,
                     }}
                   >
-                    Buat laporan baru untuk akun ini dan simpan langsung ke Supabase.
+                    Buat laporan baru untuk akun ini dan simpan langsung ke
+                    Supabase.
                   </Text>
                 </View>
               ) : undefined
@@ -520,9 +539,7 @@ export default function HomeScreen() {
           <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
             SiLapor Mobile v1.0 · Akun Terverifikasi
           </Text>
-          <Text
-            style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}
-          >
+          <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>
             {user?.email || "Sistem Pelaporan Fasilitas Kampus UMM"}
           </Text>
           <Pressable

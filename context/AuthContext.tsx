@@ -13,6 +13,7 @@ import React, {
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { UserRole } from "../types";
+import { unregisterCurrentPushToken } from "../lib/notificationService";
 
 interface SignUpParams {
   email: string;
@@ -43,8 +44,8 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 /**
- * Penyedia status autentikasi global yang memulihkan sesi dari penyimpanan terenkripsi
- * saat aplikasi dimulai dan mendengarkan perubahan sesi Supabase secara real-time.
+- Penyedia status autentikasi global yang memulihkan sesi dari penyimpanan terenkripsi
+- saat aplikasi dimulai dan mendengarkan perubahan sesi Supabase secara real-time.
  */
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
@@ -125,7 +126,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           full_name: cleanName,
           nim_nidn: cleanNim,
           role,
-          prodi,
+          prodi: cleanProdi,
         },
       },
     });
@@ -141,6 +142,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const signOut = async (): Promise<void> => {
+    // Modul 6: Hapus push token perangkat agar tidak lagi menerima notif akun lama
+    await unregisterCurrentPushToken();
+
     const { error } = await supabase.auth.signOut();
     if (error) {
       console.warn("Gagal keluar dari sesi:", error.message);

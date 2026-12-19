@@ -1,5 +1,5 @@
 // =============================================
-// HALAMAN DETAIL LAPORAN (Cloud Update Status & Delete + Optimistic UI)
+// HALAMAN DETAIL LAPORAN (Cloud Update Status & Delete + Modul 6 Notifications)
 // =============================================
 
 import {
@@ -15,8 +15,9 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
+import { useAuth } from "../../../context/AuthContext";
 import { useReports } from "../../../context/ReportContext";
 
 import {
@@ -29,18 +30,79 @@ import {
 import { formatFileSize } from "../../../components/device/DocumentAttachmentPicker";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
-import { errorFeedback, successFeedback, tapFeedback } from "../../../functions/haptics";
+import {
+  errorFeedback,
+  successFeedback,
+  tapFeedback,
+} from "../../../functions/haptics";
+import {
+  cancelScheduledReminder,
+  notifyReporterStatusUpdated,
+  scheduleCheckStatusReminder,
+} from "../../../lib/notificationService";
 
 export default function DetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme, styles } = useTheme();
-  const { findReportById, updateReportStatus, deleteReport } = useReports();
+  const { user } = useAuth();
+  const {
+    findReportById,
+    isLoadingReports,
+    refreshReports,
+    updateReportStatus,
+    deleteReport,
+  } = useReports();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [hasRetriedFetch, setHasRetriedFetch] = useState(false);
+
+  // Modul 6: State pengingat terjadwal (10 detik) & ID untuk pembatalan spesifik
+  const [scheduledNotifId, setScheduledNotifId] = useState<string | null>(null);
+  const [isSchedulingReminder, setIsSchedulingReminder] = useState(false);
+  const reminderResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const report = id ? findReportById(id) : undefined;
+
+  // Reset flag retry jika parameter id berubah (misal tap notifikasi laporan lain)
+  useEffect(() => {
+    setHasRetriedFetch(false);
+  }, [id]);
+
+  // Auto-sync 1x jika laporan belum ada di cache lokal (misal dari tap notif cold-start / laporan baru)
+  useEffect(() => {
+    if (!id || report || isLoadingReports || hasRetriedFetch) return;
+    setHasRetriedFetch(true);
+    refreshReports();
+  }, [id, report, isLoadingReports, hasRetriedFetch, refreshReports]);
+
+  // Bersihkan timer reset tombol pengingat saat keluar halaman
+  useEffect(() => {
+    return () => {
+      if (reminderResetTimerRef.current) {
+        clearTimeout(reminderResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (!report && (isLoadingReports || (!hasRetriedFetch && Boolean(id)))) {
+    return (
+      <View
+        style={[
+          styles.container,
+          { justifyContent: "center", alignItems: "center", gap: 12 },
+        ]}
+      >
+        <ActivityIndicator size="large" color={theme.primary} />
+        <Text style={{ color: theme.textSecondary, fontSize: 14 }}>
+          Memuat detail laporan...
+        </Text>
+      </View>
+    );
+  }
 
   if (!report) {
     return (
@@ -58,7 +120,12 @@ export default function DetailScreen() {
         <Text style={[styles.emptyText, { marginTop: 16 }]}>
           Laporan tidak ditemukan
         </Text>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 20 }}>
+        <Pressable
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/(app)" as any)
+          }
+          style={{ marginTop: 20 }}
+        >
           <Text style={{ color: theme.primary, fontWeight: "600" }}>
             ← Kembali
           </Text>
@@ -67,13 +134,18 @@ export default function DetailScreen() {
     );
   }
 
+  const userRole =
+    (user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
+  const isTechnician = userRole === "teknisi";
+  const isOwner = Boolean(user?.id && report.reporter?.id === user.id);
+
   const statusColor = getStatusColor(report.status);
   const priorityColor = getPriorityColor(report.priority);
   const isResolved = report.status === "resolved";
   const isTemp = report.id.startsWith("temp-");
 
   const handleToggleResolve = async () => {
-    if (isUpdating || isDeleting || isTemp) return;
+    if (!isTechnician || isUpdating || isDeleting || isTemp) return;
     setIsUpdating(true);
     const nextStatus = isResolved ? "pending" : "resolved";
     const result = await updateReportStatus(report.id, nextStatus);
@@ -84,11 +156,83 @@ export default function DetailScreen() {
         "Gagal Memperbarui",
         result.error || "Tidak dapat memperbarui status laporan."
       );
+      return;
+    }
+
+    successFeedback();
+
+    // Modul 6: Kirim Remote Push Notification ke pelapor saat status diubah teknisi
+    if (report.reporter?.id) {
+      void notifyReporterStatusUpdated({
+        reportId: report.id,
+        title: report.title,
+        reporterId: report.reporter.id,
+        status: nextStatus,
+      });
     }
   };
 
+  const handleScheduleReminder = async () => {
+    if (isSchedulingReminder || isTemp) return;
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") {
+        window.alert(
+          "Pengingat notifikasi terjadwal hanya tersedia di perangkat Android/iOS."
+        );
+      }
+      return;
+    }
+
+    setIsSchedulingReminder(true);
+    const notifId = await scheduleCheckStatusReminder(
+      report.id,
+      report.title,
+      10
+    );
+    setIsSchedulingReminder(false);
+
+    if (!notifId) {
+      errorFeedback();
+      Alert.alert(
+        "Gagal Menjadwalkan",
+        "Pastikan izin notifikasi sudah diaktifkan di perangkat Anda."
+      );
+      return;
+    }
+
+    successFeedback();
+    setScheduledNotifId(notifId);
+
+    if (reminderResetTimerRef.current) {
+      clearTimeout(reminderResetTimerRef.current);
+    }
+    reminderResetTimerRef.current = setTimeout(() => {
+      setScheduledNotifId(null);
+    }, 10500);
+
+    Alert.alert(
+      "Pengingat Dijadwalkan",
+      "Notifikasi pengingat cek status laporan akan muncul dalam 10 detik."
+    );
+  };
+
+  const handleCancelReminder = async () => {
+    if (!scheduledNotifId) return;
+    await cancelScheduledReminder(scheduledNotifId);
+    if (reminderResetTimerRef.current) {
+      clearTimeout(reminderResetTimerRef.current);
+      reminderResetTimerRef.current = null;
+    }
+    setScheduledNotifId(null);
+    tapFeedback();
+    Alert.alert(
+      "Pengingat Dibatalkan",
+      "Notifikasi terjadwal untuk laporan ini berhasil dibatalkan."
+    );
+  };
+
   const executeDelete = async () => {
-    if (isDeleting || isUpdating || isTemp) return;
+    if (!isOwner || isDeleting || isUpdating || isTemp) return;
     setIsDeleting(true);
     const result = await deleteReport(report.id);
     setIsDeleting(false);
@@ -106,7 +250,7 @@ export default function DetailScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace("/");
+      router.replace("/(app)" as any);
     }
   };
 
@@ -122,16 +266,20 @@ export default function DetailScreen() {
   // expo-sharing: buka menu share bawaan HP untuk file lokal (foto / dokumen)
   const handleShareFile = async (uri: string, mimeType?: string | null) => {
     tapFeedback();
-    // a. Tidak semua platform mendukung (mis. web di browser tertentu)
     if (!(await Sharing.isAvailableAsync())) {
       errorFeedback();
-      Alert.alert("Tidak Didukung", "Fitur berbagi tidak tersedia di perangkat ini.");
+      Alert.alert(
+        "Tidak Didukung",
+        "Fitur berbagi tidak tersedia di perangkat ini."
+      );
       return;
     }
-    // b. shareAsync hanya menerima file lokal (file://), bukan URL internet
     if (!uri.startsWith("file://")) {
       errorFeedback();
-      Alert.alert("Tidak Bisa Dibagikan", "File tidak tersimpan di perangkat ini.");
+      Alert.alert(
+        "Tidak Bisa Dibagikan",
+        "File tidak tersimpan di perangkat ini."
+      );
       return;
     }
     try {
@@ -149,14 +297,10 @@ export default function DetailScreen() {
       executeDelete();
       return;
     }
-    Alert.alert(
-      "Hapus Laporan",
-      `Yakin ingin menghapus "${report.title}"?`,
-      [
-        { text: "Batal", style: "cancel" },
-        { text: "Hapus", style: "destructive", onPress: executeDelete },
-      ]
-    );
+    Alert.alert("Hapus Laporan", `Yakin ingin menghapus "${report.title}"?`, [
+      { text: "Batal", style: "cancel" },
+      { text: "Hapus", style: "destructive", onPress: executeDelete },
+    ]);
   };
 
   const InfoRow = ({
@@ -217,7 +361,13 @@ export default function DetailScreen() {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Pressable onPress={() => router.back()}>
+            <Pressable
+              onPress={() =>
+                router.canGoBack()
+                  ? router.back()
+                  : router.replace("/(app)" as any)
+              }
+            >
               <Ionicons name="arrow-back" size={24} color="#ffffff" />
             </Pressable>
             <Text style={[styles.headerTitle, { marginLeft: 16, fontSize: 20 }]}>
@@ -230,11 +380,19 @@ export default function DetailScreen() {
             style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           >
             <Text
-              style={{ color: theme.primaryLight, fontWeight: "bold", fontSize: 12 }}
+              style={{
+                color: theme.primaryLight,
+                fontWeight: "bold",
+                fontSize: 12,
+              }}
             >
               {reportCode}
             </Text>
-            <Ionicons name="copy-outline" size={14} color={theme.primaryLight} />
+            <Ionicons
+              name="copy-outline"
+              size={14}
+              color={theme.primaryLight}
+            />
           </Pressable>
         </View>
       </View>
@@ -385,7 +543,10 @@ export default function DetailScreen() {
           {report.attachment && (
             <Pressable
               onPress={() =>
-                handleShareFile(report.attachment!.uri, report.attachment!.mimeType)
+                handleShareFile(
+                  report.attachment!.uri,
+                  report.attachment!.mimeType
+                )
               }
             >
               <InfoRow
@@ -399,62 +560,166 @@ export default function DetailScreen() {
           )}
         </View>
 
-        {/* Aksi Cloud (Optimistic Update & Delete) */}
-        <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
-          <Pressable
-            onPress={handleToggleResolve}
-            disabled={isUpdating || isDeleting || isTemp}
+        {/* Modul 6 — Pengingat Lokal Terjadwal (10 Detik) & Pembatalan Spesifik */}
+        <View style={styles.card}>
+          <Text
             style={{
-              flex: 1,
-              backgroundColor: isResolved ? theme.warning : theme.success,
-              borderRadius: 12,
-              padding: 14,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              opacity: isUpdating || isTemp ? 0.7 : 1,
+              fontSize: 15,
+              fontWeight: "bold",
+              color: theme.text,
+              marginBottom: 4,
             }}
           >
-            {isUpdating ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Ionicons
-                name={isResolved ? "refresh" : "checkmark-done"}
-                size={18}
-                color="#ffffff"
-              />
-            )}
-            <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}>
-              {isResolved ? "Buka Kembali" : "Tandai Selesai"}
-            </Text>
-          </Pressable>
+            Pengingat Status Laporan
+          </Text>
+          <Text
+            style={{
+              fontSize: 12,
+              color: theme.textSecondary,
+              marginBottom: 12,
+            }}
+          >
+            {scheduledNotifId
+              ? "Pengingat aktif — notifikasi akan berbunyi dalam 10 detik."
+              : "Atur notifikasi pengingat lokal agar tidak lupa memantau status perbaikan."}
+          </Text>
 
-          <Pressable
-            onPress={handleDeletePress}
-            disabled={isDeleting || isUpdating || isTemp}
-            style={{
-              backgroundColor: theme.danger,
-              borderRadius: 12,
-              paddingHorizontal: 18,
-              paddingVertical: 14,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              opacity: isDeleting || isTemp ? 0.7 : 1,
-            }}
-          >
-            {isDeleting ? (
-              <ActivityIndicator size="small" color="#ffffff" />
-            ) : (
-              <Ionicons name="trash-outline" size={18} color="#ffffff" />
-            )}
-            <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}>
-              Hapus
-            </Text>
-          </Pressable>
+          {scheduledNotifId ? (
+            <Pressable
+              onPress={handleCancelReminder}
+              style={{
+                backgroundColor: theme.dangerBg,
+                borderWidth: 1,
+                borderColor: theme.danger,
+                borderRadius: 12,
+                padding: 13,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+              }}
+            >
+              <Ionicons
+                name="notifications-off-outline"
+                size={18}
+                color={theme.dangerText}
+              />
+              <Text
+                style={{
+                  color: theme.dangerText,
+                  fontWeight: "700",
+                  fontSize: 13,
+                }}
+              >
+                Batalkan Pengingat
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={handleScheduleReminder}
+              disabled={isSchedulingReminder || isTemp}
+              style={{
+                backgroundColor: theme.primarySubtle,
+                borderWidth: 1,
+                borderColor: theme.primary,
+                borderRadius: 12,
+                padding: 13,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                opacity: isSchedulingReminder || isTemp ? 0.7 : 1,
+              }}
+            >
+              {isSchedulingReminder ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : (
+                <Ionicons
+                  name="alarm-outline"
+                  size={18}
+                  color={theme.primary}
+                />
+              )}
+              <Text
+                style={{
+                  color: theme.primary,
+                  fontWeight: "700",
+                  fontSize: 13,
+                }}
+              >
+                Ingatkan Saya Cek Status (10 Detik)
+              </Text>
+            </Pressable>
+          )}
         </View>
+
+        {/* Aksi Cloud: Update Status khusus Teknisi, Hapus khusus Pemilik */}
+        {(isTechnician || isOwner) && (
+          <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
+            {isTechnician && (
+              <Pressable
+                onPress={handleToggleResolve}
+                disabled={isUpdating || isDeleting || isTemp}
+                style={{
+                  flex: 1,
+                  backgroundColor: isResolved ? theme.warning : theme.success,
+                  borderRadius: 12,
+                  padding: 14,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  opacity: isUpdating || isTemp ? 0.7 : 1,
+                }}
+              >
+                {isUpdating ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons
+                    name={isResolved ? "refresh" : "checkmark-done"}
+                    size={18}
+                    color="#ffffff"
+                  />
+                )}
+                <Text
+                  style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}
+                >
+                  {isResolved ? "Buka Kembali" : "Tandai Selesai"}
+                </Text>
+              </Pressable>
+            )}
+
+            {isOwner && (
+              <Pressable
+                onPress={handleDeletePress}
+                disabled={isDeleting || isUpdating || isTemp}
+                style={{
+                  flex: isTechnician ? undefined : 1,
+                  backgroundColor: theme.danger,
+                  borderRadius: 12,
+                  paddingHorizontal: 18,
+                  paddingVertical: 14,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  opacity: isDeleting || isTemp ? 0.7 : 1,
+                }}
+              >
+                {isDeleting ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons name="trash-outline" size={18} color="#ffffff" />
+                )}
+                <Text
+                  style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}
+                >
+                  Hapus Laporan
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
         {/* Foto bukti — Modul 5 (expo-camera) */}
         <View style={styles.card}>
@@ -488,40 +753,50 @@ export default function DetailScreen() {
                   backgroundColor: theme.primarySubtle,
                 }}
               >
-                <Ionicons name="share-social-outline" size={18} color={theme.primary} />
-                <Text style={{ color: theme.primary, fontWeight: "600", fontSize: 13 }}>
+                <Ionicons
+                  name="share-social-outline"
+                  size={18}
+                  color={theme.primary}
+                />
+                <Text
+                  style={{
+                    color: theme.primary,
+                    fontWeight: "600",
+                    fontSize: 13,
+                  }}
+                >
                   Bagikan Foto
                 </Text>
               </Pressable>
             </View>
           ) : (
-          <View
-            style={{
-              height: 160,
-              backgroundColor: theme.inputBg,
-              borderRadius: 12,
-              alignItems: "center",
-              justifyContent: "center",
-              borderWidth: 2,
-              borderColor: theme.border,
-              borderStyle: "dashed",
-            }}
-          >
-            <Ionicons
-              name="image-outline"
-              size={48}
-              color={theme.textSecondary}
-            />
-            <Text
+            <View
               style={{
-                color: theme.textSecondary,
-                marginTop: 8,
-                fontSize: 13,
+                height: 160,
+                backgroundColor: theme.inputBg,
+                borderRadius: 12,
+                alignItems: "center",
+                justifyContent: "center",
+                borderWidth: 2,
+                borderColor: theme.border,
+                borderStyle: "dashed",
               }}
             >
-              Belum ada foto yang diunggah
-            </Text>
-          </View>
+              <Ionicons
+                name="image-outline"
+                size={48}
+                color={theme.textSecondary}
+              />
+              <Text
+                style={{
+                  color: theme.textSecondary,
+                  marginTop: 8,
+                  fontSize: 13,
+                }}
+              >
+                Belum ada foto yang diunggah
+              </Text>
+            </View>
           )}
         </View>
       </ScrollView>

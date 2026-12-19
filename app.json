@@ -15,11 +15,13 @@
       "adaptiveIcon": {
         "backgroundColor": "#0f172a"
       },
-      "package": "com.silapor.mobile"
+      "package": "com.silapor.mobile",
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-notifications",
       [
         "expo-location",
         {
@@ -48,6 +50,12 @@
           "backgroundColor": "#0f172a"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fc64a8cb-146f-49cb-af76-c8ae66a8417e"
+      }
+    },
+    "owner": "radyaif"
   }
 }
