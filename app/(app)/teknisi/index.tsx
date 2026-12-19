@@ -284,7 +284,7 @@ export default function TechnicianDashboardScreen() {
   const { reports, isLoadingReports, reportsError, refreshReports } =
     useReports();
 
-  const [selectedFilter, setSelectedFilter] = useState<StatusFilter>("all");
+  const [selectedFilter, setSelectedFilter] = useState<StatusFilter>("pending");
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const displayName =
