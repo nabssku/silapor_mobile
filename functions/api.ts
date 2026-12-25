@@ -3,14 +3,15 @@
 // Menerapkan: Promise, resolve(), reject(), fetch(), .then(), .catch()
 // =============================================
 
-import { ApiResponse, Report } from "../types";
+import { WeatherResponse } from "../types";
 
-const API_URL = "https://radya.my.id/api/laporan";
+const API_URL =
+  "https://api.open-meteo.com/v1/forecast?latitude=-7.9797&longitude=112.6304&current=temperature_2m,relative_humidity_2m,apparent_temperature";
 
 
-// Mengambil daftar laporan dari External API.
-// Fungsi ini langsung mengembalikan Promise<Report[]>
-export function getReportsFromApi(): Promise<Report[]> {
+// Mengambil data cuaca dari External API (Open-Meteo).
+// Fungsi ini langsung mengembalikan Promise<WeatherResponse>
+export function getWeather(): Promise<WeatherResponse> {
     return new Promise((resolve, reject) => {
         fetch(API_URL)
             .then((response) => {
@@ -20,20 +21,19 @@ export function getReportsFromApi(): Promise<Report[]> {
                 }
                 return response.json();
             })
-            .then((result: ApiResponse<Report[]>) => {
-                // resolve() = operasi berhasil, kirim datanya
-                if (result.success) {
-                    resolve(result.data);
-                    // console.log(result.data)
+            .then((data: WeatherResponse) => {
+                // Validasi sederhana: respons harus berisi current
+                if (data && data.current) {
+                    // resolve() = operasi berhasil, kirim datanya
+                    resolve(data);
                 } else {
                     // reject() = operasi gagal, kirim pesan errornya
-                    reject(result.message);
-                    // console.log(result.data)
+                    reject("Format data cuaca tidak valid");
                 }
             })
             .catch((error) => {
                 // Gagal total (internet mati, server down, dll)
-                reject(error instanceof Error ? error.message : "Gagal mengambil laporan");
+                reject(error instanceof Error ? error.message : "Gagal mengambil data cuaca");
             });
     });
 }

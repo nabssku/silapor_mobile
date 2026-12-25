@@ -17,13 +17,13 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useReports } from "../../context/ReportContext";
 import { useAuth } from "../../context/AuthContext";
 
 // Types & Interfaces
-import { Report } from "../../types";
+import { Report, WeatherResponse } from "../../types";
 import { ThemeColors } from "../../constants/theme";
 import { menuItems } from "../../constants/data";
 import {
@@ -31,6 +31,7 @@ import {
   getStatusLabel,
   getStatusColor,
   generateReportCode,
+  getWeather,
 } from "../../functions";
 
 const renderStatCard = (
@@ -219,6 +220,22 @@ export default function HomeScreen() {
   const { reports, isLoadingReports, reportsError, refreshReports } =
     useReports();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [weather, setWeather] = useState<WeatherResponse | null>(null);
+
+  // Modul 3: muat data cuaca dari API eksternal (Open-Meteo) saat mount
+  useEffect(() => {
+    let isMounted = true;
+    getWeather()
+      .then((data) => {
+        if (isMounted) setWeather(data);
+      })
+      .catch(() => {
+        // abaikan kegagalan fetch cuaca
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const userRole =
     (user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
@@ -294,7 +311,14 @@ export default function HomeScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isLoadingReports}
-            onRefresh={refreshReports}
+            onRefresh={() => {
+              refreshReports();
+              getWeather()
+                .then((data) => setWeather(data))
+                .catch(() => {
+                  // abaikan kegagalan fetch cuaca
+                });
+            }}
             tintColor={theme.primary}
           />
         }
@@ -542,6 +566,29 @@ export default function HomeScreen() {
           <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 2 }}>
             {user?.email || "Sistem Pelaporan Fasilitas Kampus UMM"}
           </Text>
+          {weather && (
+            <View
+              accessible
+              accessibilityLabel={`Suhu udara Malang saat ini ${Math.round(
+                weather.current.temperature_2m
+              )} derajat Celsius`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                marginTop: 6,
+              }}
+            >
+              <Ionicons
+                name="thermometer-outline"
+                size={12}
+                color={theme.textMuted}
+              />
+              <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                {Math.round(weather.current.temperature_2m)}°C · Malang
+              </Text>
+            </View>
+          )}
           <Pressable
             onPress={() => navigateTo("/tentang")}
             style={{

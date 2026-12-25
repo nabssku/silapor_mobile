@@ -112,3 +112,22 @@ export interface ApiResponse<T> {
   data: T;
   message: string;
 }
+
+// =============================================
+// MODUL 3 — Interface untuk respons API cuaca (Open-Meteo)
+// =============================================
+
+// Komponen cuaca yang dikembalikan oleh Open-Meteo
+export interface WeatherCurrent {
+  time: string;
+  temperature_2m: number;
+  relative_humidity_2m: number;
+  apparent_temperature: number;
+}
+
+// Response utama dari API cuaca
+export interface WeatherResponse {
+  latitude: number;
+  longitude: number;
+  current: WeatherCurrent;
+}

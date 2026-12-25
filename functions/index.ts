@@ -6,3 +6,4 @@
 export * from "./kategori";
 export * from "./laporan";
 export * from "./theme";
+export * from "./api";
