@@ -38,7 +38,7 @@ function resolveNotificationScreen(rawData: unknown): string {
 
 function AppNavigation() {
   const { isDark, theme } = useTheme();
-  const { session, isLoading } = useAuth();
+  const { session, role, isLoading } = useAuth();
   const { refreshReports } = useReports();
   const segments = useSegments();
   const router = useRouter();
@@ -55,22 +55,31 @@ function AppNavigation() {
   const seg0 = segmentList[0];
   const seg1 = segmentList[1];
 
-  const userRole =
-    (session?.user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
-  const isTechnician = userRole === "teknisi";
-  const defaultHomeRoute = isTechnician ? "/(app)/teknisi" : "/(app)";
+  const defaultHomeRoute =
+    role === "admin"
+      ? "/(app)/admin"
+      : role === "teknisi"
+        ? "/(app)/teknisi"
+        : "/(app)";
 
   const inAuthGroup = seg0 === "(auth)";
   const inPublicRoute = seg0 ? PUBLIC_ROUTES.includes(seg0) : false;
   const isOnAppHome = seg0 === "(app)" && (!seg1 || seg1 === "index");
-  const isOnTechnicianHome = seg0 === "(app)" && seg1 === "teknisi";
+  const isOnRoleHome =
+    seg0 === "(app)" &&
+    segmentList.length === 2 &&
+    "/(app)/" + seg1 === defaultHomeRoute;
+  // Admin & teknisi punya beranda sendiri; halaman admin tertutup untuk role lain
+  const isOnWrongHome =
+    (isOnAppHome && defaultHomeRoute !== "/(app)") ||
+    (seg0 === "(app)" && seg1 === "admin" && role !== "admin");
   const isNavReady = Boolean(rootNavigationState?.key);
 
   const needsRedirect =
     isNavReady &&
     !isLoading &&
     ((!session && !inAuthGroup && !inPublicRoute) ||
-      (Boolean(session) && (inAuthGroup || (isTechnician && isOnAppHome))));
+      (Boolean(session) && (inAuthGroup || isOnWrongHome)));
 
   // Route Protection Guard & Role-Based Home Redirect
   useEffect(() => {
@@ -83,8 +92,8 @@ function AppNavigation() {
       return;
     }
 
-    // RULE 3: Sudah login di halaman auth, atau teknisi berada di beranda pelapor -> arahkan ke beranda sesuai role
-    if (session && (inAuthGroup || (isTechnician && isOnAppHome))) {
+    // RULE 3: Sudah login di halaman auth, atau berada di halaman milik role lain -> arahkan ke beranda sesuai role
+    if (session && (inAuthGroup || isOnWrongHome)) {
       router.replace(defaultHomeRoute as any);
     }
   }, [
@@ -92,8 +101,7 @@ function AppNavigation() {
     isLoading,
     inAuthGroup,
     inPublicRoute,
-    isTechnician,
-    isOnAppHome,
+    isOnWrongHome,
     defaultHomeRoute,
     isNavReady,
     router,
@@ -169,19 +177,17 @@ function AppNavigation() {
       isLoading ||
       !session ||
       inAuthGroup ||
-      (isTechnician && isOnAppHome)
+      isOnWrongHome
     ) {
       return;
     }
 
     const target =
-      pendingScreen === "/(app)" && isTechnician
-        ? "/(app)/teknisi"
-        : pendingScreen;
+      pendingScreen === "/(app)" ? defaultHomeRoute : pendingScreen;
 
     setPendingScreen(null);
 
-    if (target === "/(app)/teknisi" && isOnTechnicianHome) {
+    if (target === defaultHomeRoute && isOnRoleHome) {
       return;
     }
 
@@ -192,9 +198,9 @@ function AppNavigation() {
     isLoading,
     session,
     inAuthGroup,
-    isTechnician,
-    isOnAppHome,
-    isOnTechnicianHome,
+    isOnWrongHome,
+    isOnRoleHome,
+    defaultHomeRoute,
     router,
   ]);
 
