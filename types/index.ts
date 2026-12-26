@@ -23,6 +23,20 @@ export interface User {
   createdAt: string;
 }
 
+// Baris tabel user_profiles: sumber role & status penangguhan akun
+export interface UserProfile {
+  readonly id: string;
+  email: string | null;
+  full_name: string;
+  nim_nidn: string | null;
+  prodi: string | null;
+  role: UserRole;
+  is_suspended: boolean;
+  suspended_reason: string | null;
+  suspended_at: string | null;
+  created_at: string;
+}
+
 // Interface Category
 export interface Category {
   readonly id: number;

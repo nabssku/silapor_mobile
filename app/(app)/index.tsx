@@ -216,7 +216,7 @@ const ReportCard = ({ item }: { item: Report }) => {
 export default function HomeScreen() {
   const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
-  const { user, signOut } = useAuth();
+  const { user, role, signOut } = useAuth();
   const { reports, isLoadingReports, reportsError, refreshReports } =
     useReports();
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -237,12 +237,8 @@ export default function HomeScreen() {
     };
   }, []);
 
-  const userRole =
-    (user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
-  const isTechnician = userRole === "teknisi";
-
   // Redirect dikelola terpusat di app/_layout.tsx agar tidak bentrok dengan cold-start notifikasi
-  if (isTechnician) {
+  if (role === "teknisi" || role === "admin") {
     return (
       <View
         style={[
@@ -252,7 +248,7 @@ export default function HomeScreen() {
       >
         <ActivityIndicator size="large" color={theme.primary} />
         <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
-          Membuka Panel Teknisi...
+          Membuka panel {role}...
         </Text>
       </View>
     );
@@ -262,7 +258,7 @@ export default function HomeScreen() {
     (user?.user_metadata?.full_name as string | undefined) ||
     user?.email?.split("@")[0] ||
     "Pengguna";
-  const roleLabel = formatRoleLabel(user?.user_metadata?.role);
+  const roleLabel = formatRoleLabel(role);
   const nimNidn =
     (user?.user_metadata?.nim_nidn as string | undefined) ||
     user?.email ||

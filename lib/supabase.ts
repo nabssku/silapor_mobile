@@ -53,3 +53,17 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: false,
   },
 });
+
+/**
+ * Client sementara untuk mendaftarkan akun orang lain. Sesinya tidak disimpan,
+ * sehingga admin tetap login setelah membuat akun teknisi.
+ */
+export const createProvisioningClient = () =>
+  createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      storageKey: "silapor-provisioning",
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+  });

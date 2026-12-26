@@ -45,7 +45,7 @@ export default function DetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme, styles } = useTheme();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const {
     findReportById,
     isLoadingReports,
@@ -134,9 +134,7 @@ export default function DetailScreen() {
     );
   }
 
-  const userRole =
-    (user?.user_metadata?.role as string | undefined) ?? "mahasiswa";
-  const isTechnician = userRole === "teknisi";
+  const canManageStatus = role === "teknisi" || role === "admin";
   const isOwner = Boolean(user?.id && report.reporter?.id === user.id);
 
   const statusColor = getStatusColor(report.status);
@@ -145,7 +143,7 @@ export default function DetailScreen() {
   const isTemp = report.id.startsWith("temp-");
 
   const handleToggleResolve = async () => {
-    if (!isTechnician || isUpdating || isDeleting || isTemp) return;
+    if (!canManageStatus || isUpdating || isDeleting || isTemp) return;
     setIsUpdating(true);
     const nextStatus = isResolved ? "pending" : "resolved";
     const result = await updateReportStatus(report.id, nextStatus);
@@ -654,9 +652,9 @@ export default function DetailScreen() {
         </View>
 
         {/* Aksi Cloud: Update Status khusus Teknisi, Hapus khusus Pemilik */}
-        {(isTechnician || isOwner) && (
+        {(canManageStatus || isOwner) && (
           <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
-            {isTechnician && (
+            {canManageStatus && (
               <Pressable
                 onPress={handleToggleResolve}
                 disabled={isUpdating || isDeleting || isTemp}
@@ -694,7 +692,7 @@ export default function DetailScreen() {
                 onPress={handleDeletePress}
                 disabled={isDeleting || isUpdating || isTemp}
                 style={{
-                  flex: isTechnician ? undefined : 1,
+                  flex: canManageStatus ? undefined : 1,
                   backgroundColor: theme.danger,
                   borderRadius: 12,
                   paddingHorizontal: 18,

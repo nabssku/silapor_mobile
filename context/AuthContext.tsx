@@ -5,14 +5,16 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
   ReactNode,
 } from "react";
+import { AppState } from "react-native";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { UserRole } from "../types";
+import { UserProfile, UserRole } from "../types";
 import { unregisterCurrentPushToken } from "../lib/notificationService";
 
 interface SignUpParams {
@@ -34,12 +36,25 @@ interface AuthActionResult {
 interface AuthContextType {
   session: Session | null;
   user: User | null;
+  role: UserRole;
   isLoading: boolean;
+  suspensionNotice: string | null;
+  clearSuspensionNotice: () => void;
   signIn: (email: string, password: string) => Promise<AuthActionResult>;
   signUp: (params: SignUpParams) => Promise<AuthActionResult>;
 
   signOut: () => Promise<void>;
 }
+
+// Dipakai bila profil belum bisa dibaca. Role admin tidak pernah diambil dari
+// metadata karena metadata bisa diubah oleh pemilik akun.
+function roleFromMetadata(user: User | null): UserRole {
+  const raw = user?.user_metadata?.role;
+  return raw === "dosen" || raw === "teknisi" ? raw : "mahasiswa";
+}
+
+const SUSPENDED_MESSAGE =
+  "Akun Anda sedang ditangguhkan. Hubungi admin SiLapor untuk mengaktifkannya kembali.";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -50,7 +65,70 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isSessionLoading, setIsSessionLoading] = useState<boolean>(true);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [checkedUserId, setCheckedUserId] = useState<string | null>(null);
+  const [suspensionNotice, setSuspensionNotice] = useState<string | null>(null);
+  const userId = user?.id ?? null;
+
+  const checkProfile = useCallback(async (id: string) => {
+    const { data, error } = await supabase
+      .from("user_profiles")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (error) {
+      console.warn("Gagal memuat profil akun:", error.message);
+      return;
+    }
+
+    const nextProfile = data as UserProfile | null;
+    if (nextProfile?.is_suspended) {
+      setSuspensionNotice(
+        nextProfile.suspended_reason
+          ? SUSPENDED_MESSAGE + " Alasan: " + nextProfile.suspended_reason
+          : SUSPENDED_MESSAGE
+      );
+      await supabase.auth.signOut({ scope: "local" });
+      return;
+    }
+    setProfile(nextProfile);
+  }, []);
+
+  // Periksa role & penangguhan saat akun berganti dan saat aplikasi dibuka lagi
+  useEffect(() => {
+    if (!userId) {
+      setProfile(null);
+      setCheckedUserId(null);
+      return;
+    }
+
+    let isActive = true;
+    checkProfile(userId)
+      .catch((err) => console.warn("Gagal memeriksa akun:", err))
+      .finally(() => {
+        if (isActive) setCheckedUserId(userId);
+      });
+
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        checkProfile(userId).catch((err) =>
+          console.warn("Gagal memeriksa akun:", err)
+        );
+      }
+    });
+
+    return () => {
+      isActive = false;
+      subscription.remove();
+    };
+  }, [userId, checkProfile]);
+
+  const role =
+    profile && profile.id === userId ? profile.role : roleFromMetadata(user);
+  const isLoading =
+    isSessionLoading || (userId !== null && checkedUserId !== userId);
 
   useEffect(() => {
     let isMounted = true;
@@ -69,7 +147,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         console.warn("Kesalahan saat memeriksa sesi:", err);
       } finally {
         if (isMounted) {
-          setIsLoading(false);
+          setIsSessionLoading(false);
         }
       }
     };
@@ -82,7 +160,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (!isMounted) return;
       setSession(nextSession ?? null);
       setUser(nextSession?.user ?? null);
-      setIsLoading(false);
+      setIsSessionLoading(false);
     });
 
     return () => {
@@ -95,11 +173,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     email: string,
     password: string
   ): Promise<AuthActionResult> => {
+    setSuspensionNotice(null);
     const cleanEmail = email.trim();
     const { error } = await supabase.auth.signInWithPassword({
       email: cleanEmail,
       password,
     });
+    if (error?.code === "user_banned") {
+      return { error: SUSPENDED_MESSAGE };
+    }
     return { error: error ? error.message : null };
   };
 
@@ -157,7 +239,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       value={{
         session,
         user,
+        role,
         isLoading,
+        suspensionNotice,
+        clearSuspensionNotice: () => setSuspensionNotice(null),
         signIn,
         signUp,
         signOut,

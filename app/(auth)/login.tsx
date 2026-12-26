@@ -24,13 +24,13 @@ import { UserRole } from "../../types";
 const ROLE_OPTIONS: { label: string; value: UserRole }[] = [
   { label: "Mahasiswa", value: "mahasiswa" },
   { label: "Dosen", value: "dosen" },
-  { label: "Teknisi", value: "teknisi" },
 ];
 
 export default function LoginScreen() {
   const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, suspensionNotice, clearSuspensionNotice } =
+    useAuth();
 
   const [isRegistering, setIsRegistering] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -44,10 +44,12 @@ export default function LoginScreen() {
   const [prodi, setProdi] = useState("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [formError, setErrorMessage] = useState<string | null>(null);
+  const errorMessage = formError ?? suspensionNotice;
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   const resetFeedback = () => {
+    clearSuspensionNotice();
     setErrorMessage(null);
     setInfoMessage(null);
   };
