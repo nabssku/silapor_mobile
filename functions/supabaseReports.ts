@@ -4,6 +4,7 @@
 
 import { User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { removeReportPhoto, uploadReportPhoto } from "./reportPhotos";
 import { dummyCategories, dummyLocations } from "../constants/data";
 import {
   DeviceLocation,
@@ -169,12 +170,17 @@ export async function insertReportToSupabase(
     reporter_role: role,
   };
 
+  // Foto diunggah lebih dulu; jika gagal, laporan tidak disimpan tanpa fotonya
+  const photoUrl = input.photoUri
+    ? await uploadReportPhoto(input.photoUri, user.id)
+    : null;
+
   // Modul 5 — data hasil akses perangkat (GPS, kamera, document picker)
   const deviceRow = {
     latitude: input.gps?.latitude ?? null,
     longitude: input.gps?.longitude ?? null,
     location_accuracy: input.gps?.accuracy ?? null,
-    photo_uri: input.photoUri ?? null,
+    photo_uri: photoUrl,
     attachment_name: input.attachment?.name ?? null,
     attachment_size: input.attachment?.size ?? null,
     attachment_mime_type: input.attachment?.mimeType ?? null,
@@ -190,8 +196,9 @@ export async function insertReportToSupabase(
   // Fallback: jika kolom Modul 5 belum ditambahkan di Supabase (PGRST204 =
   // kolom tidak ditemukan), simpan laporan tanpa kolom tersebut agar fitur
   // Modul 4 tetap berjalan. Data perangkat tetap ditampilkan secara lokal.
+  // Tidak berlaku untuk laporan berfoto: URL fotonya wajib tersimpan di database.
   let deviceColumnsMissing = false;
-  if (error?.code === "PGRST204") {
+  if (error?.code === "PGRST204" && !photoUrl) {
     deviceColumnsMissing = true;
     ({ data, error } = await supabase
       .from("reports")
@@ -201,6 +208,7 @@ export async function insertReportToSupabase(
   }
 
   if (error || !data) {
+    await removeReportPhoto(photoUrl);
     throw new Error(
       error ? formatSupabaseError(error) : "Gagal menyimpan laporan ke cloud"
     );
@@ -214,7 +222,6 @@ export async function insertReportToSupabase(
     return {
       ...saved,
       gps: input.gps ?? null,
-      photoUrl: input.photoUri ?? null,
       attachment: input.attachment ?? null,
     };
   }
@@ -245,8 +252,13 @@ export async function updateReportStatusInSupabase(
 }
 
 export async function deleteReportFromSupabase(id: string): Promise<void> {
-  const { error } = await supabase.from("reports").delete().eq("id", id);
+  const { data, error } = await supabase
+    .from("reports")
+    .delete()
+    .eq("id", id)
+    .select("photo_uri");
   if (error) {
     throw new Error(formatSupabaseError(error));
   }
+  await removeReportPhoto(data?.[0]?.photo_uri);
 }

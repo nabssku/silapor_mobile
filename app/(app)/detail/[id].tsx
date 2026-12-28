@@ -27,6 +27,7 @@ import {
   getPriorityColor,
   generateReportCode,
 } from "../../../functions";
+import { getShareableUri } from "../../../functions/reportPhotos";
 import { formatFileSize } from "../../../components/device/DocumentAttachmentPicker";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
@@ -261,7 +262,7 @@ export default function DetailScreen() {
     Alert.alert("Disalin", `Kode ${reportCode} sudah disalin ke clipboard.`);
   };
 
-  // expo-sharing: buka menu share bawaan HP untuk file lokal (foto / dokumen)
+  // expo-sharing: buka menu share bawaan HP (foto dari cloud diunduh dulu ke cache)
   const handleShareFile = async (uri: string, mimeType?: string | null) => {
     tapFeedback();
     if (!(await Sharing.isAvailableAsync())) {
@@ -272,7 +273,7 @@ export default function DetailScreen() {
       );
       return;
     }
-    if (!uri.startsWith("file://")) {
+    if (!uri.startsWith("file://") && !uri.startsWith("https://")) {
       errorFeedback();
       Alert.alert(
         "Tidak Bisa Dibagikan",
@@ -281,12 +282,13 @@ export default function DetailScreen() {
       return;
     }
     try {
-      await Sharing.shareAsync(uri, {
+      await Sharing.shareAsync(await getShareableUri(uri), {
         mimeType: mimeType ?? undefined,
         dialogTitle: `Bagikan ${reportCode}`,
       });
     } catch {
       errorFeedback();
+      Alert.alert("Gagal Membagikan", "File tidak dapat dibuka atau diunduh.");
     }
   };
 
