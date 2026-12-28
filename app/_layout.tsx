@@ -14,8 +14,11 @@ import {
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
+import { NetworkProvider } from "../context/NetworkContext";
 import { AuthProvider, useAuth } from "../context/AuthContext";
+import { CatalogProvider } from "../context/CatalogContext";
 import { ReportProvider, useReports } from "../context/ReportContext";
+import OfflineBanner from "../components/OfflineBanner";
 import {
   NotificationRouteData,
   registerAndSyncPushToken,
@@ -211,6 +214,7 @@ function AppNavigation() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <StatusBar style={isDark ? "light" : "dark"} />
+      <OfflineBanner />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -250,11 +254,15 @@ function AppNavigation() {
 export default function RootLayout() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <ReportProvider>
-          <AppNavigation />
-        </ReportProvider>
-      </AuthProvider>
+      <NetworkProvider>
+        <AuthProvider>
+          <CatalogProvider>
+            <ReportProvider>
+              <AppNavigation />
+            </ReportProvider>
+          </CatalogProvider>
+        </AuthProvider>
+      </NetworkProvider>
     </ThemeProvider>
   );
 }

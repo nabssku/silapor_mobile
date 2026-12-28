@@ -5,7 +5,6 @@
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Platform,
   Pressable,
   RefreshControl,
@@ -19,6 +18,11 @@ import { useMemo, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { useReports } from "../../../context/ReportContext";
 import { useAuth } from "../../../context/AuthContext";
+import { useNetwork } from "../../../context/NetworkContext";
+import {
+  PaginatedReportFilter,
+  usePaginatedReports,
+} from "../../../hooks/usePaginatedReports";
 import { Report, ReportStatus } from "../../../types";
 import {
   waktuRelatif,
@@ -51,6 +55,17 @@ const getInitials = (name: string): string => {
   if (parts.length === 0) return "TK";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+};
+
+// Ringkas angka besar agar tidak merusak layout kartu statistik
+// Contoh: 77456 -> "77K", 1250000 -> "1,3M"
+const formatCompactCount = (value: number): string => {
+  if (!Number.isFinite(value)) return "0";
+  const abs = Math.abs(value);
+  if (abs < 1000) return String(value);
+  if (abs < 1_000_000) return `${Math.floor(value / 1000)}K`;
+  const millions = (value / 1_000_000).toFixed(1).replace(/\.0$/, "");
+  return `${millions.replace(".", ",")}M`;
 };
 
 const TechnicianReportCard = ({ item }: { item: Report }) => {
@@ -281,11 +296,37 @@ export default function TechnicianDashboardScreen() {
   const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
   const { user, signOut } = useAuth();
-  const { reports, isLoadingReports, reportsError, refreshReports } =
-    useReports();
+  const { isOnline } = useNetwork();
+  const { stats: reportStats, statsError, refreshStats } = useReports();
 
   const [selectedFilter, setSelectedFilter] = useState<StatusFilter>("pending");
   const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const filter = useMemo<PaginatedReportFilter>(
+    () => ({
+      statuses: selectedFilter === "all" ? null : [selectedFilter],
+    }),
+    [selectedFilter]
+  );
+
+  const {
+    reports,
+    total,
+    isLoading: isLoadingReports,
+    isRefreshing,
+    isLoadingMore,
+    hasMore,
+    error: reportsError,
+    fromCache,
+    offlineNotice,
+    refresh: refreshQueue,
+    loadMore,
+  } = usePaginatedReports({ filter, pageSize: 25 });
+
+  const refreshAll = () => {
+    refreshQueue();
+    refreshStats();
+  };
 
   const displayName =
     (user?.user_metadata?.full_name as string | undefined) ||
@@ -297,24 +338,18 @@ export default function TechnicianDashboardScreen() {
     "-";
   const initials = getInitials(displayName);
 
-  const stats = useMemo(() => {
-    const pending = reports.filter((r) => r.status === "pending").length;
-    const inProgress = reports.filter((r) => r.status === "in_progress").length;
-    const resolved = reports.filter((r) => r.status === "resolved").length;
-    const rejected = reports.filter((r) => r.status === "rejected").length;
-    return {
-      all: reports.length,
-      pending,
-      in_progress: inProgress,
-      resolved,
-      rejected,
-    };
-  }, [reports]);
+  const stats = useMemo(
+    () => ({
+      all: reportStats?.total ?? 0,
+      pending: reportStats?.pending ?? 0,
+      in_progress: reportStats?.in_progress ?? 0,
+      resolved: reportStats?.resolved ?? 0,
+      rejected: reportStats?.rejected ?? 0,
+    }),
+    [reportStats]
+  );
 
-  const filteredReports = useMemo(() => {
-    if (selectedFilter === "all") return reports;
-    return reports.filter((item) => item.status === selectedFilter);
-  }, [reports, selectedFilter]);
+  const displayError = reportsError || statsError;
 
   const performSignOut = async () => {
     if (isSigningOut) return;
@@ -345,11 +380,22 @@ export default function TechnicianDashboardScreen() {
         contentContainerStyle={{ paddingBottom: 40 }}
         refreshControl={
           <RefreshControl
-            refreshing={isLoadingReports}
-            onRefresh={refreshReports}
+            refreshing={isRefreshing}
+            onRefresh={refreshAll}
             tintColor={theme.primary}
           />
         }
+        onScroll={({ nativeEvent }) => {
+          const { layoutMeasurement, contentOffset, contentSize } =
+            nativeEvent;
+          if (
+            layoutMeasurement.height + contentOffset.y >=
+            contentSize.height - 240
+          ) {
+            loadMore();
+          }
+        }}
+        scrollEventThrottle={200}
       >
         {/* ===== HEADER TEKNISI ===== */}
         <View style={styles.header}>
@@ -497,7 +543,9 @@ export default function TechnicianDashboardScreen() {
                 style={[styles.statCard, { backgroundColor: stat.color }]}
                 key={stat.label}
               >
-                <Text style={styles.statNumber}>{stat.value}</Text>
+                <Text style={styles.statNumber}>
+                  {formatCompactCount(stat.value)}
+                </Text>
                 <Text style={styles.statLabel}>{stat.label}</Text>
               </View>
             ))}
@@ -515,8 +563,8 @@ export default function TechnicianDashboardScreen() {
           >
             <Text style={styles.sectionTitle}>Antrean Laporan Masuk</Text>
             <Pressable
-              onPress={refreshReports}
-              disabled={isLoadingReports}
+              onPress={refreshAll}
+              disabled={isLoadingReports || isRefreshing}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -540,6 +588,18 @@ export default function TechnicianDashboardScreen() {
               </Text>
             </Pressable>
           </View>
+
+          <Text
+            style={{
+              fontSize: 12,
+              color: theme.textSecondary,
+              marginBottom: 2,
+            }}
+          >
+            {total != null
+              ? `${reports.length} dari ${total} laporan`
+              : `${reports.length} laporan dimuat`}
+          </Text>
 
           {/* Filter Status */}
           <ScrollView
@@ -582,7 +642,7 @@ export default function TechnicianDashboardScreen() {
                       color: isSelected ? "#dbeafe" : theme.textSecondary,
                     }}
                   >
-                    ({count})
+                    ({formatCompactCount(count)})
                   </Text>
                 </Pressable>
               );
@@ -605,7 +665,7 @@ export default function TechnicianDashboardScreen() {
             </View>
           )}
 
-          {reportsError && (
+          {displayError && (
             <View
               style={{
                 flexDirection: "row",
@@ -621,9 +681,9 @@ export default function TechnicianDashboardScreen() {
               }}
             >
               <Text style={{ flex: 1, fontSize: 12, color: theme.dangerText }}>
-                {reportsError}
+                {displayError}
               </Text>
-              <Pressable onPress={refreshReports}>
+              <Pressable onPress={refreshAll}>
                 <Text
                   style={{
                     fontSize: 12,
@@ -637,52 +697,131 @@ export default function TechnicianDashboardScreen() {
             </View>
           )}
 
-          <FlatList
-            data={filteredReports}
-            renderItem={({ item }) => <TechnicianReportCard item={item} />}
-            keyExtractor={(item) => item.id}
-            scrollEnabled={false}
-            showsVerticalScrollIndicator={false}
-            ListEmptyComponent={
-              !isLoadingReports ? (
-                <View
-                  style={[
-                    styles.card,
-                    { alignItems: "center", paddingVertical: 28 },
-                  ]}
-                >
-                  <Ionicons
-                    name="checkmark-done-circle-outline"
-                    size={40}
-                    color={theme.textSecondary}
-                  />
-                  <Text
-                    style={{
-                      color: theme.text,
-                      fontWeight: "600",
-                      marginTop: 10,
-                      fontSize: 14,
-                    }}
-                  >
-                    {selectedFilter === "all"
-                      ? "Belum ada laporan masuk"
-                      : "Tidak ada laporan di kategori ini"}
-                  </Text>
-                  <Text
-                    style={{
-                      color: theme.textSecondary,
-                      fontSize: 12,
-                      textAlign: "center",
-                      marginTop: 4,
-                    }}
-                  >
-                    Tarik ke bawah untuk memeriksa laporan kerusakan terbaru dari
-                    pelapor.
-                  </Text>
-                </View>
-              ) : undefined
-            }
-          />
+          {offlineNotice && !displayError && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                marginVertical: 8,
+                padding: 10,
+                borderRadius: 12,
+                backgroundColor: theme.infoBg,
+              }}
+            >
+              <Ionicons
+                name="cloud-offline-outline"
+                size={15}
+                color={theme.infoText}
+              />
+              <Text style={{ flex: 1, fontSize: 12, color: theme.infoText }}>
+                {offlineNotice}
+              </Text>
+            </View>
+          )}
+
+          {reports.map((item) => (
+            <TechnicianReportCard key={item.id} item={item} />
+          ))}
+
+          {isLoadingMore && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                paddingVertical: 16,
+              }}
+            >
+              <ActivityIndicator size="small" color={theme.primary} />
+              <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                Memuat laporan berikutnya...
+              </Text>
+            </View>
+          )}
+
+          {!isLoadingMore && hasMore && (
+            <Pressable
+              onPress={loadMore}
+              disabled={!isOnline}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !isOnline }}
+              style={{
+                minHeight: 44,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: theme.border,
+                alignItems: "center",
+                justifyContent: "center",
+                marginTop: 8,
+                opacity: isOnline ? 1 : 0.6,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "600",
+                  color: theme.primary,
+                }}
+              >
+                {isOnline ? "Muat lebih banyak" : "Butuh internet untuk memuat lagi"}
+              </Text>
+            </Pressable>
+          )}
+
+          {!isLoadingMore &&
+            !hasMore &&
+            reports.length > 0 &&
+            !(fromCache && offlineNotice) && (
+              <Text
+                style={{
+                  textAlign: "center",
+                  fontSize: 12,
+                  color: theme.textSecondary,
+                  paddingVertical: 16,
+                }}
+              >
+                {fromCache
+                  ? offlineNotice || "Menampilkan data tersimpan."
+                  : "Semua laporan sudah dimuat"}
+              </Text>
+            )}
+
+          {!isLoadingReports && !displayError && reports.length === 0 && (
+            <View
+              style={[styles.card, { alignItems: "center", paddingVertical: 28 }]}
+            >
+              <Ionicons
+                name="checkmark-done-circle-outline"
+                size={40}
+                color={theme.textSecondary}
+              />
+              <Text
+                style={{
+                  color: theme.text,
+                  fontWeight: "600",
+                  marginTop: 10,
+                  fontSize: 14,
+                }}
+              >
+                {selectedFilter === "all"
+                  ? "Belum ada laporan masuk"
+                  : "Tidak ada laporan di kategori ini"}
+              </Text>
+              <Text
+                style={{
+                  color: theme.textSecondary,
+                  fontSize: 12,
+                  textAlign: "center",
+                  marginTop: 4,
+                }}
+              >
+                Tarik ke bawah untuk memeriksa laporan kerusakan terbaru dari
+                pelapor.
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Footer */}

@@ -17,6 +17,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
+import { useNetwork } from "../../../context/NetworkContext";
 import { createTechnicianAccount, NewTechnicianInput } from "../../../functions";
 
 const EMPTY_FORM: NewTechnicianInput = {
@@ -60,6 +61,7 @@ const validateForm = (form: NewTechnicianInput): string | null => {
 export default function AddTechnicianScreen() {
   const router = useRouter();
   const { theme, styles } = useTheme();
+  const { isOnline } = useNetwork();
 
   const [form, setForm] = useState<NewTechnicianInput>(EMPTY_FORM);
   const [isSaving, setIsSaving] = useState(false);
@@ -70,6 +72,13 @@ export default function AddTechnicianScreen() {
 
   const handleSubmit = async () => {
     if (isSaving) return;
+    if (!isOnline) {
+      setMessage({
+        type: "error",
+        text: "Butuh koneksi internet untuk menambah akun teknisi.",
+      });
+      return;
+    }
     const invalid = validateForm(form);
     if (invalid) {
       setMessage({ type: "error", text: invalid });

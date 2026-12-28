@@ -8,14 +8,40 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   ReactNode,
 } from "react";
 import { AppState } from "react-native";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { useNetwork } from "./NetworkContext";
 import { UserProfile, UserRole } from "../types";
 import { unregisterCurrentPushToken } from "../lib/notificationService";
+import {
+  getErrorMessage,
+  isNetworkError,
+  isOnlineSnapshot,
+  OFFLINE_MESSAGE,
+} from "../lib/network";
+import {
+  clearUserReadableCache,
+  loadPendingQueue,
+  loadProfileCache,
+  removeProfileCache,
+  saveProfileCache,
+} from "../lib/offlineStorage";
+import { removePendingFiles } from "../lib/offlineQueue";
+
+async function clearUserOfflineData(userId: string): Promise<void> {
+  try {
+    const pending = await loadPendingQueue(userId);
+    await Promise.all(pending.map((item) => removePendingFiles(item)));
+  } catch (error) {
+    console.warn("[SiLapor Offline] Gagal menghapus file antrean:", error);
+  }
+  await clearUserReadableCache(userId);
+}
 
 interface SignUpParams {
   email: string;
@@ -69,6 +95,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 - saat aplikasi dimulai dan mendengarkan perubahan sesi Supabase secara real-time.
  */
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const { isOnline, isReady: isNetworkReady } = useNetwork();
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isSessionLoading, setIsSessionLoading] = useState<boolean>(true);
@@ -79,37 +106,83 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const userId = user?.id ?? null;
 
   const checkProfile = useCallback(async (id: string) => {
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    // Saat offline, pakai profil terakhir yang tersimpan agar role tetap benar
+    const applyCachedProfile = async (): Promise<boolean> => {
+      const cached = await loadProfileCache(id);
+      if (!cached) return false;
+      if (cached.is_suspended) {
+        setSuspensionNotice(SUSPENDED_MESSAGE);
+        await clearUserOfflineData(id);
+        await supabase.auth.signOut({ scope: "local" });
+        return true;
+      }
+      setProfile(cached);
+      return true;
+    };
 
-    if (error) {
-      console.warn("Gagal memuat profil akun:", error.message);
+    if (!isOnlineSnapshot()) {
+      await applyCachedProfile();
       return;
     }
 
-    const nextProfile = data as UserProfile | null;
-    if (nextProfile?.is_suspended) {
-      setSuspensionNotice(
-        nextProfile.suspended_reason
-          ? SUSPENDED_MESSAGE + " Alasan: " + nextProfile.suspended_reason
-          : SUSPENDED_MESSAGE
-      );
-      await supabase.auth.signOut({ scope: "local" });
-      return;
+    try {
+      const { data, error } = await supabase
+        .from("user_profiles")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (error) {
+        if (isNetworkError(error) && (await applyCachedProfile())) return;
+        console.warn("Gagal memuat profil akun:", error.message);
+        return;
+      }
+
+      const nextProfile = data as UserProfile | null;
+      if (nextProfile?.is_suspended) {
+        setSuspensionNotice(
+          nextProfile.suspended_reason
+            ? SUSPENDED_MESSAGE + " Alasan: " + nextProfile.suspended_reason
+            : SUSPENDED_MESSAGE
+        );
+        await removeProfileCache(id);
+        await clearUserOfflineData(id);
+        await supabase.auth.signOut({ scope: "local" });
+        return;
+      }
+
+      setProfile(nextProfile);
+      if (nextProfile) {
+        setSuspensionNotice(null);
+        void saveProfileCache(id, nextProfile);
+      } else {
+        await removeProfileCache(id);
+      }
+    } catch (error) {
+      if (await applyCachedProfile()) return;
+      console.warn("Gagal memeriksa akun:", error);
     }
-    setProfile(nextProfile);
   }, []);
 
-  // Periksa role & penangguhan saat akun berganti dan saat aplikasi dibuka lagi
+  // Bersihkan cache data milik akun sebelumnya saat logout / ganti akun
+  const previousUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previousUserId = previousUserIdRef.current;
+    if (previousUserId && previousUserId !== userId) {
+      void clearUserOfflineData(previousUserId);
+    }
+    previousUserIdRef.current = userId;
+  }, [userId]);
+
+  // Periksa role & penangguhan saat akun berganti, status jaringan siap,
+  // atau aplikasi dibuka lagi. Saat offline memakai profil tersimpan.
   useEffect(() => {
     if (!userId) {
       setProfile(null);
       setCheckedUserId(null);
       return;
     }
+    if (!isNetworkReady) return;
 
     let isActive = true;
     checkProfile(userId)
@@ -130,7 +203,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       isActive = false;
       subscription.remove();
     };
-  }, [userId, checkProfile]);
+  }, [userId, isNetworkReady, isOnline, checkProfile]);
 
   const role =
     profile && profile.id === userId ? profile.role : roleFromMetadata(user);
@@ -181,15 +254,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     password: string
   ): Promise<AuthActionResult> => {
     setSuspensionNotice(null);
-    const cleanEmail = email.trim();
-    const { error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
-    });
-    if (error?.code === "user_banned") {
-      return { error: SUSPENDED_MESSAGE };
+    if (!isOnlineSnapshot()) {
+      return { error: OFFLINE_MESSAGE + " Login membutuhkan koneksi internet." };
     }
-    return { error: error ? error.message : null };
+    const cleanEmail = email.trim();
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+      if (error?.code === "user_banned") {
+        return { error: SUSPENDED_MESSAGE };
+      }
+      return { error: error ? getErrorMessage(error, error.message) : null };
+    } catch (error) {
+      return {
+        error: getErrorMessage(error, "Gagal masuk ke akun."),
+      };
+    }
   };
 
   const signUp = async ({
@@ -207,35 +289,54 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     //Tambahan prodi
     const cleanProdi = prodi.trim();
 
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        data: {
-          full_name: cleanName,
-          nim_nidn: cleanNim,
-          role,
-          prodi: cleanProdi,
-        },
-      },
-    });
-
-    if (error) {
-      return { error: error.message };
+    if (!isOnlineSnapshot()) {
+      return {
+        error: OFFLINE_MESSAGE + " Pendaftaran membutuhkan koneksi internet.",
+      };
     }
 
-    return {
-      error: null,
-      needsEmailConfirmation: !data.session,
-    };
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          data: {
+            full_name: cleanName,
+            nim_nidn: cleanNim,
+            role,
+            prodi: cleanProdi,
+          },
+        },
+      });
+
+      if (error) {
+        return { error: getErrorMessage(error, error.message) };
+      }
+
+      return {
+        error: null,
+        needsEmailConfirmation: !data.session,
+      };
+    } catch (error) {
+      return { error: getErrorMessage(error, "Gagal mendaftar.") };
+    }
   };
 
   // Kirim kode OTP reset password ke email
   const requestPasswordReset = async (
     email: string
   ): Promise<AuthActionResult> => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
-    return { error: error ? error.message : null };
+    if (!isOnlineSnapshot()) {
+      return { error: OFFLINE_MESSAGE };
+    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim()
+      );
+      return { error: error ? getErrorMessage(error, error.message) : null };
+    } catch (error) {
+      return { error: getErrorMessage(error, "Gagal mengirim kode reset.") };
+    }
   };
 
   // Verifikasi kode OTP lalu simpan password baru
@@ -245,6 +346,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     newPassword: string
   ): Promise<AuthActionResult> => {
     setSuspensionNotice(null);
+    if (!isOnlineSnapshot()) {
+      return { error: OFFLINE_MESSAGE };
+    }
     // Tahan redirect selama password belum selesai diganti
     setIsRecovering(true);
 
@@ -278,10 +382,37 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // Modul 6: Hapus push token perangkat agar tidak lagi menerima notif akun lama
     await unregisterCurrentPushToken();
 
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.warn("Gagal keluar dari sesi:", error.message);
-      throw error;
+    const currentUserId = user?.id ?? null;
+
+    // Saat offline langsung hapus sesi lokal tanpa menunggu request server
+    if (!isOnlineSnapshot()) {
+      const { error: localError } = await supabase.auth.signOut({
+        scope: "local",
+      });
+      if (localError) {
+        console.warn("Gagal keluar dari sesi:", localError.message);
+        throw localError;
+      }
+    } else {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        // Tetap izinkan logout saat offline: hapus sesi lokal saja
+        if (isNetworkError(error) || !isOnlineSnapshot()) {
+          const { error: localError } = await supabase.auth.signOut({
+            scope: "local",
+          });
+          if (localError) {
+            console.warn("Gagal keluar dari sesi:", localError.message);
+            throw localError;
+          }
+        } else {
+          console.warn("Gagal keluar dari sesi:", error.message);
+          throw error;
+        }
+      }
+    }
+    if (currentUserId) {
+      await clearUserOfflineData(currentUserId);
     }
   };
 

@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { useAuth } from "../../../context/AuthContext";
 import { useReports } from "../../../context/ReportContext";
+import { useNetwork } from "../../../context/NetworkContext";
 
 import {
   formatTanggal,
@@ -49,15 +50,21 @@ export default function DetailScreen() {
   const { user, role } = useAuth();
   const {
     findReportById,
-    isLoadingReports,
-    refreshReports,
+    loadReportById,
     updateReportStatus,
     deleteReport,
+    findPendingReport,
+    retryPendingReport,
+    isSyncingPending,
   } = useReports();
+  const { isOnline, isReady: isNetworkReady } = useNetwork();
 
   const [isUpdating, setIsUpdating] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [hasRetriedFetch, setHasRetriedFetch] = useState(false);
+  const [isRetryingPending, setIsRetryingPending] = useState(false);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(Boolean(id));
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Modul 6: State pengingat terjadwal (10 detik) & ID untuk pembatalan spesifik
   const [scheduledNotifId, setScheduledNotifId] = useState<string | null>(null);
@@ -68,17 +75,44 @@ export default function DetailScreen() {
 
   const report = id ? findReportById(id) : undefined;
 
-  // Reset flag retry jika parameter id berubah (misal tap notifikasi laporan lain)
+  // Ambil detail lengkap berdasarkan id (mendukung deep link notifikasi &
+  // laporan yang tidak ada di halaman daftar yang sedang dimuat)
   useEffect(() => {
-    setHasRetriedFetch(false);
-  }, [id]);
+    let isActive = true;
+    if (!id) {
+      setIsLoadingDetail(false);
+      return;
+    }
+    if (id.startsWith("temp-")) {
+      setIsLoadingDetail(false);
+      setDetailError(null);
+      return;
+    }
 
-  // Auto-sync 1x jika laporan belum ada di cache lokal (misal dari tap notif cold-start / laporan baru)
-  useEffect(() => {
-    if (!id || report || isLoadingReports || hasRetriedFetch) return;
-    setHasRetriedFetch(true);
-    refreshReports();
-  }, [id, report, isLoadingReports, hasRetriedFetch, refreshReports]);
+    // Tunggu status jaringan awal agar cold-start online tidak salah memakai
+    // fallback offline; muat ulang saat koneksi berubah online/offline.
+    if (!isNetworkReady) {
+      setIsLoadingDetail(true);
+      return;
+    }
+
+    setIsLoadingDetail(true);
+    setDetailError(null);
+    loadReportById(id, { force: true })
+      .catch((err) => {
+        if (!isActive) return;
+        setDetailError(
+          err instanceof Error ? err.message : "Gagal memuat detail laporan."
+        );
+      })
+      .finally(() => {
+        if (isActive) setIsLoadingDetail(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [id, reloadKey, loadReportById, isNetworkReady, isOnline]);
 
   // Bersihkan timer reset tombol pengingat saat keluar halaman
   useEffect(() => {
@@ -89,7 +123,7 @@ export default function DetailScreen() {
     };
   }, []);
 
-  if (!report && (isLoadingReports || (!hasRetriedFetch && Boolean(id)))) {
+  if (!report && (isLoadingDetail || (Boolean(id) && !detailError))) {
     return (
       <View
         style={[
@@ -101,6 +135,62 @@ export default function DetailScreen() {
         <Text style={{ color: theme.textSecondary, fontSize: 14 }}>
           Memuat detail laporan...
         </Text>
+      </View>
+    );
+  }
+
+  if (!report && detailError) {
+    return (
+      <View
+        style={[
+          styles.container,
+          { justifyContent: "center", alignItems: "center", padding: 24 },
+        ]}
+      >
+        <Ionicons
+          name="cloud-offline-outline"
+          size={56}
+          color={theme.textSecondary}
+        />
+        <Text
+          style={{
+            color: theme.text,
+            fontWeight: "600",
+            fontSize: 15,
+            marginTop: 14,
+            textAlign: "center",
+          }}
+        >
+          Gagal memuat laporan
+        </Text>
+        <Text
+          style={{
+            color: theme.textSecondary,
+            fontSize: 13,
+            textAlign: "center",
+            marginTop: 6,
+          }}
+        >
+          {detailError}
+        </Text>
+        <Pressable
+          onPress={() => setReloadKey((key) => key + 1)}
+          style={{ marginTop: 18 }}
+        >
+          <Text style={{ color: theme.primary, fontWeight: "600" }}>
+            Coba lagi
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/(app)" as any)
+          }
+          style={{ marginTop: 12 }}
+        >
+          <Text style={{ color: theme.textSecondary, fontWeight: "600" }}>
+            ← Kembali
+          </Text>
+        </Pressable>
       </View>
     );
   }
@@ -142,6 +232,26 @@ export default function DetailScreen() {
   const priorityColor = getPriorityColor(report.priority);
   const isResolved = report.status === "resolved";
   const isTemp = report.id.startsWith("temp-");
+  const pendingInfo = isTemp ? findPendingReport(report.id) : undefined;
+  const pendingFailed = pendingInfo?.status === "failed";
+  const pendingBusy =
+    isRetryingPending || (pendingInfo?.status === "pending" && isSyncingPending);
+
+  const handleRetryPending = async () => {
+    if (isRetryingPending) return;
+    setIsRetryingPending(true);
+    const result = await retryPendingReport(report.id);
+    setIsRetryingPending(false);
+    if (result.success) {
+      successFeedback();
+      return;
+    }
+    errorFeedback();
+    Alert.alert(
+      "Gagal Mengirim",
+      result.error || "Laporan belum dapat dikirim ke server."
+    );
+  };
 
   const handleToggleResolve = async () => {
     if (!canManageStatus || isUpdating || isDeleting || isTemp) return;
@@ -231,7 +341,8 @@ export default function DetailScreen() {
   };
 
   const executeDelete = async () => {
-    if (!isOwner || isDeleting || isUpdating || isTemp) return;
+    if (!isOwner || isDeleting || isUpdating) return;
+    if (isTemp && pendingBusy) return;
     setIsDeleting(true);
     const result = await deleteReport(report.id);
     setIsDeleting(false);
@@ -295,6 +406,17 @@ export default function DetailScreen() {
   const handleDeletePress = () => {
     if (Platform.OS === "web") {
       executeDelete();
+      return;
+    }
+    if (isTemp) {
+      Alert.alert(
+        "Hapus Draft Laporan",
+        `Hapus draft "${report.title}"? Draft yang dihapus tidak akan dikirim.`,
+        [
+          { text: "Batal", style: "cancel" },
+          { text: "Hapus", style: "destructive", onPress: executeDelete },
+        ]
+      );
       return;
     }
     Alert.alert("Hapus Laporan", `Yakin ingin menghapus "${report.title}"?`, [
@@ -398,6 +520,132 @@ export default function DetailScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {!isOnline && !isTemp && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: theme.infoBg,
+              borderRadius: 12,
+              padding: 10,
+              marginBottom: 12,
+            }}
+          >
+            <Ionicons
+              name="cloud-offline-outline"
+              size={16}
+              color={theme.infoText}
+            />
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 12,
+                color: theme.infoText,
+                fontWeight: "600",
+              }}
+            >
+              Mode offline — menampilkan data yang tersimpan di perangkat.
+            </Text>
+          </View>
+        )}
+
+        {isTemp && (
+          <View
+            style={{
+              backgroundColor: pendingFailed
+                ? theme.dangerBg
+                : theme.warningBg,
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 12,
+              gap: 8,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {pendingBusy ? (
+                <ActivityIndicator
+                  size="small"
+                  color={pendingFailed ? theme.dangerText : theme.warningText}
+                />
+              ) : (
+                <Ionicons
+                  name={
+                    pendingFailed
+                      ? "alert-circle-outline"
+                      : "cloud-upload-outline"
+                  }
+                  size={18}
+                  color={
+                    pendingFailed ? theme.dangerText : theme.warningText
+                  }
+                />
+              )}
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 13,
+                  fontWeight: "700",
+                  color: pendingFailed
+                    ? theme.dangerText
+                    : theme.warningText,
+                }}
+              >
+                {pendingFailed
+                  ? "Gagal Sinkronisasi"
+                  : "Menunggu Sinkronisasi"}
+              </Text>
+            </View>
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 18,
+                color: pendingFailed ? theme.dangerText : theme.warningText,
+              }}
+            >
+              {pendingFailed
+                ? pendingInfo?.error ||
+                  "Laporan gagal dikirim ke server. Periksa jaringan lalu coba lagi."
+                : pendingBusy
+                  ? "Sedang mengirim laporan ke server..."
+                  : "Laporan tersimpan di perangkat dan akan dikirim otomatis saat koneksi internet tersedia."}
+            </Text>
+            {pendingFailed && isOnline && (
+              <Pressable
+                onPress={handleRetryPending}
+                disabled={isRetryingPending}
+                accessibilityRole="button"
+                style={{
+                  alignSelf: "flex-start",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 10,
+                  backgroundColor: theme.danger,
+                  opacity: isRetryingPending ? 0.7 : 1,
+                }}
+              >
+                {isRetryingPending ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : (
+                  <Ionicons name="refresh" size={14} color="#ffffff" />
+                )}
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "700",
+                    color: "#ffffff",
+                  }}
+                >
+                  Kirim Ulang
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
         {/* Status + Priority Badges */}
         <View style={[styles.card, { flexDirection: "row", gap: 10 }]}>
           <View
@@ -692,7 +940,7 @@ export default function DetailScreen() {
             {isOwner && (
               <Pressable
                 onPress={handleDeletePress}
-                disabled={isDeleting || isUpdating || isTemp}
+                disabled={isDeleting || isUpdating || (isTemp && pendingBusy)}
                 style={{
                   flex: canManageStatus ? undefined : 1,
                   backgroundColor: theme.danger,
@@ -703,7 +951,10 @@ export default function DetailScreen() {
                   alignItems: "center",
                   justifyContent: "center",
                   gap: 6,
-                  opacity: isDeleting || isTemp ? 0.7 : 1,
+                  opacity:
+                    isDeleting || isUpdating || (isTemp && pendingBusy)
+                      ? 0.7
+                      : 1,
                 }}
               >
                 {isDeleting ? (
@@ -714,7 +965,7 @@ export default function DetailScreen() {
                 <Text
                   style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}
                 >
-                  Hapus Laporan
+                  {isTemp ? "Hapus Draft" : "Hapus Laporan"}
                 </Text>
               </Pressable>
             )}

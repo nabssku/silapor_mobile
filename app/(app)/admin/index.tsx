@@ -30,6 +30,7 @@ const ADMIN_MENU = [
   { label: "Semua Laporan", icon: "list", route: "/laporan" },
   { label: "Kelola Akun", icon: "people", route: "/admin/akun" },
   { label: "Tambah Teknisi", icon: "person-add", route: "/admin/tambah-teknisi" },
+  { label: "Kategori & Lokasi", icon: "grid", route: "/admin/kategori-lokasi" },
 ] as const;
 
 const headerButtonStyle = {
@@ -390,6 +391,8 @@ export default function AdminDashboardScreen() {
                 marginTop: 2,
                 fontWeight: "600",
                 color: theme.text,
+                textAlign: "center",
+                paddingHorizontal: 2,
               }}
             >
               {item.label}

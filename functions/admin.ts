@@ -4,16 +4,9 @@
 // =============================================
 
 import { createProvisioningClient, supabase } from "../lib/supabase";
-import { dummyCategories, dummyLocations } from "../constants/data";
+import { getErrorMessage, isNetworkError } from "../lib/network";
 import { ReportStatus, UserProfile } from "../types";
 import { getCategoryColor } from "./kategori";
-
-interface AnnualReportRow {
-  category_id: number;
-  location_id: number;
-  status: ReportStatus;
-  created_at: string;
-}
 
 export interface CountItem {
   id: number;
@@ -41,7 +34,32 @@ export interface NewTechnicianInput {
 }
 
 const PAGE_SIZE = 1000;
-const UNKNOWN_COLOR = "#94a3b8";
+
+interface AnnualSummaryRpc {
+  total?: number | string;
+  byStatus?: Partial<Record<ReportStatus, number | string>>;
+  byCategory?: { id: number; name: string; count: number | string }[];
+  byLocation?: { id: number; name: string; count: number | string }[];
+  byMonth?: (number | string)[];
+}
+
+function toSafeCount(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function toRpcError(error: { code?: string; message: string }): Error {
+  // 42P01/PGRST202/42883: fungsi/tabel belum tersedia
+  if (["42P01", "PGRST202", "PGRST205", "42883"].includes(error.code ?? "")) {
+    return new Error(
+      "Database belum siap untuk ringkasan laporan. Jalankan supabase_reports_performance.sql di SQL Editor Supabase."
+    );
+  }
+  if (isNetworkError(error)) {
+    return new Error(getErrorMessage(error, "Gagal memuat ringkasan laporan."));
+  }
+  return new Error(error.message);
+}
 
 function toAdminError(error: { code?: string; message: string }): Error {
   // 42P01/PGRST205: tabel belum ada, PGRST202: fungsi belum ada
@@ -49,6 +67,9 @@ function toAdminError(error: { code?: string; message: string }): Error {
     return new Error(
       "Database belum siap untuk fitur admin. Jalankan supabase_admin.sql di SQL Editor Supabase."
     );
+  }
+  if (isNetworkError(error)) {
+    return new Error(getErrorMessage(error, "Butuh koneksi internet untuk memproses data admin."));
   }
   return new Error(error.message);
 }
@@ -73,71 +94,49 @@ async function fetchAllPages<T>(
   }
 }
 
-export function summarizeAnnualReports(rows: AnnualReportRow[]): AnnualSummary {
-  const byStatus: Record<ReportStatus, number> = {
-    pending: 0,
-    in_progress: 0,
-    resolved: 0,
-    rejected: 0,
-  };
-  const byMonth = new Array<number>(12).fill(0);
-  const categoryCounts = new Map<number, number>();
-  const locationCounts = new Map<number, number>();
+export async function fetchAnnualSummary(year: number): Promise<AnnualSummary> {
+  // Agregasi dilakukan di database agar tidak perlu menarik ribuan baris laporan
+  const { data, error } = await supabase.rpc("get_annual_report_summary", {
+    p_year: year,
+  });
 
-  for (const row of rows) {
-    byStatus[row.status] += 1;
-    byMonth[new Date(row.created_at).getMonth()] += 1;
-    categoryCounts.set(
-      row.category_id,
-      (categoryCounts.get(row.category_id) ?? 0) + 1
-    );
-    locationCounts.set(
-      row.location_id,
-      (locationCounts.get(row.location_id) ?? 0) + 1
-    );
-  }
+  if (error) throw toRpcError(error);
+
+  const raw = (data ?? {}) as AnnualSummaryRpc;
+  const byStatus: Record<ReportStatus, number> = {
+    pending: toSafeCount(raw.byStatus?.pending),
+    in_progress: toSafeCount(raw.byStatus?.in_progress),
+    resolved: toSafeCount(raw.byStatus?.resolved),
+    rejected: toSafeCount(raw.byStatus?.rejected),
+  };
 
   // Urutan kategori tetap agar warna yang bersebelahan di pie chart mudah dibedakan
-  const byCategory: CategorySlice[] = dummyCategories.map((category, index) => ({
-    id: category.id,
-    name: category.name,
-    count: categoryCounts.get(category.id) ?? 0,
-    color: getCategoryColor(index),
-  }));
-  const knownCount = byCategory.reduce((sum, item) => sum + item.count, 0);
-  if (rows.length > knownCount) {
-    byCategory.push({
-      id: 0,
-      name: "Lainnya",
-      count: rows.length - knownCount,
-      color: UNKNOWN_COLOR,
-    });
-  }
-
-  const byLocation = Array.from(locationCounts, ([id, count]) => ({
-    id,
-    count,
-    name: dummyLocations.find((l) => l.id === id)?.name ?? "Lokasi lain",
-  })).sort((a, b) => b.count - a.count);
-
-  return { total: rows.length, byStatus, byCategory, byLocation, byMonth };
-}
-
-export async function fetchAnnualSummary(year: number): Promise<AnnualSummary> {
-  const start = new Date(year, 0, 1).toISOString();
-  const end = new Date(year + 1, 0, 1).toISOString();
-
-  const rows = await fetchAllPages<AnnualReportRow>((from, to) =>
-    supabase
-      .from("reports")
-      .select("category_id, location_id, status, created_at")
-      .gte("created_at", start)
-      .lt("created_at", end)
-      .order("created_at")
-      .order("id")
-      .range(from, to)
+  const byCategory: CategorySlice[] = (raw.byCategory ?? []).map(
+    (item, index) => ({
+      id: Number(item.id),
+      name: item.name,
+      count: toSafeCount(item.count),
+      color: getCategoryColor(index),
+    })
   );
-  return summarizeAnnualReports(rows);
+
+  const byLocation: CountItem[] = (raw.byLocation ?? []).map((item) => ({
+    id: Number(item.id),
+    name: item.name,
+    count: toSafeCount(item.count),
+  }));
+
+  const byMonth = Array.from({ length: 12 }, (_, index) =>
+    toSafeCount(raw.byMonth?.[index])
+  );
+
+  return {
+    total: toSafeCount(raw.total),
+    byStatus,
+    byCategory,
+    byLocation,
+    byMonth,
+  };
 }
 
 export async function fetchFirstReportYear(): Promise<number | null> {
@@ -197,7 +196,13 @@ export async function createTechnicianAccount(
   ) {
     throw new Error("Email ini sudah terdaftar. Gunakan email lain.");
   }
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      isNetworkError(error)
+        ? getErrorMessage(error, "Butuh koneksi internet.")
+        : error.message
+    );
+  }
   if (!data.user) throw new Error("Akun gagal dibuat. Coba lagi.");
 
   const { data: profile, error: roleError } = await supabase.rpc(

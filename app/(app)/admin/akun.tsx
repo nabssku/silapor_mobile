@@ -18,6 +18,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
+import { useNetwork } from "../../../context/NetworkContext";
 import { UserProfile, UserRole } from "../../../types";
 import {
   fetchAccounts,
@@ -52,6 +53,7 @@ const matchesFilter = (item: UserProfile, filter: AccountFilter): boolean => {
 export default function AccountsScreen() {
   const router = useRouter();
   const { theme, styles } = useTheme();
+  const { isOnline } = useNetwork();
 
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -94,6 +96,10 @@ export default function AccountsScreen() {
   }, [accounts, filter, query]);
 
   const openConfirmation = (item: UserProfile) => {
+    if (!isOnline) {
+      setError("Butuh koneksi internet untuk mengubah status akun.");
+      return;
+    }
     setReason("");
     setSaveError(null);
     setTarget(item);
@@ -105,6 +111,10 @@ export default function AccountsScreen() {
 
   const handleConfirm = async () => {
     if (!target || isSaving) return;
+    if (!isOnline) {
+      setSaveError("Butuh koneksi internet untuk mengubah status akun.");
+      return;
+    }
     setIsSaving(true);
     setSaveError(null);
     try {

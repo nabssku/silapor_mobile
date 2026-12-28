@@ -2,29 +2,7 @@
 // DUMMY DATA — Array of Objects (Modul 1)
 // =============================================
 
-import { Report, Category, Location, MenuItem, DashboardStats } from "../types";
-
-// Array of Objects: Kategori Kerusakan
-export const dummyCategories: Category[] = [
-  { id: 1, name: "Kelistrikan", description: "Lampu, stop kontak, kabel" },
-  { id: 2, name: "Mebel", description: "Meja, kursi, lemari" },
-  { id: 3, name: "AC / Pendingin", description: "AC, kipas angin" },
-  { id: 4, name: "Sanitasi", description: "Toilet, wastafel, pipa" },
-  { id: 5, name: "Bangunan", description: "Dinding, lantai, atap, jendela" },
-  { id: 6, name: "IT / Elektronik", description: "Proyektor, PC, jaringan" },
-];
-
-// Array of Objects: Lokasi Kampus
-export const dummyLocations: Location[] = [
-  { id: 1, name: "GKB 1", description: "Gedung Kuliah Bersama 1" },
-  { id: 2, name: "GKB 2", description: "Gedung Kuliah Bersama 2" },
-  { id: 3, name: "GKB 3", description: "Gedung Kuliah Bersama 3" },
-  { id: 4, name: "GKB 4", description: "Gedung Kuliah Bersama 4" },
-  { id: 5, name: "Lab Informatika", description: "Laboratorium Teknik Informatika" },
-  { id: 6, name: "Perpustakaan", description: "Perpustakaan Pusat UMM" },
-  { id: 7, name: "Masjid KH. M. Bedjo Dahlan", description: "Masjid Kampus UMM" },
-  { id: 8, name: "Dome UMM", description: "Gedung Serbaguna Dome" },
-];
+import { Report, MenuItem, DashboardStats } from "../types";
 
 // Array of Objects: Laporan Kerusakan (Dummy)
 export const dummyReports: Report[] = [

@@ -17,10 +17,11 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useReports } from "../../context/ReportContext";
 import { useAuth } from "../../context/AuthContext";
+import { usePaginatedReports } from "../../hooks/usePaginatedReports";
 
 // Types & Interfaces
 import { Report, WeatherResponse } from "../../types";
@@ -100,7 +101,26 @@ const welcomeTime = (
 const ReportCard = ({ item }: { item: Report }) => {
   const router = useRouter();
   const { theme, styles } = useTheme();
+  const { findPendingReport } = useReports();
   const statusColor = getStatusColor(item.status);
+  const isLocalDraft = item.id.startsWith("temp-");
+  const pendingInfo = isLocalDraft ? findPendingReport(item.id) : undefined;
+  const isFailed = pendingInfo?.status === "failed";
+  const badgeBg = isLocalDraft
+    ? isFailed
+      ? theme.dangerBg
+      : theme.warningBg
+    : statusColor.bg;
+  const badgeTextColor = isLocalDraft
+    ? isFailed
+      ? theme.dangerText
+      : theme.warningText
+    : statusColor.text;
+  const badgeLabel = isLocalDraft
+    ? isFailed
+      ? "Gagal Sinkronisasi"
+      : "Menunggu Sinkronisasi"
+    : getStatusLabel(item.status);
 
   return (
     <Pressable
@@ -146,11 +166,11 @@ const ReportCard = ({ item }: { item: Report }) => {
           <View
             style={[
               styles.badge,
-              { backgroundColor: statusColor.bg, flexShrink: 0 },
+              { backgroundColor: badgeBg, flexShrink: 0 },
             ]}
           >
-            <Text style={[styles.badgeText, { color: statusColor.text }]}>
-              {getStatusLabel(item.status)}
+            <Text style={[styles.badgeText, { color: badgeTextColor }]}>
+              {badgeLabel}
             </Text>
           </View>
         </View>
@@ -217,10 +237,40 @@ export default function HomeScreen() {
   const router = useRouter();
   const { theme, styles, isDark, toggleTheme } = useTheme();
   const { user, role, signOut } = useAuth();
-  const { reports, isLoadingReports, reportsError, refreshReports } =
-    useReports();
+  const {
+    stats,
+    isLoadingStats,
+    statsError,
+    refreshReports,
+    pendingReports,
+  } = useReports();
+  const {
+    reports,
+    isLoading: isLoadingReports,
+    isRefreshing: isRefreshingReports,
+    error: reportsError,
+    offlineNotice,
+  } = usePaginatedReports({ pageSize: 5 });
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
+
+  const homeReports = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: Report[] = [];
+    for (const item of [...pendingReports].reverse()) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    for (const item of reports) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged.slice(0, 5);
+  }, [pendingReports, reports]);
 
   // Modul 3: muat data cuaca dari API eksternal (Open-Meteo) saat mount
   useEffect(() => {
@@ -289,12 +339,13 @@ export default function HomeScreen() {
     ]);
   };
 
-  // STATE: Menghitung statistik secara dinamis dari state laporan
-  const aktifCount = reports.filter(
-    (r) => r.status === "pending" || r.status === "in_progress"
-  ).length;
-  const selesaiCount = reports.filter((r) => r.status === "resolved").length;
-  const ditolakCount = reports.filter((r) => r.status === "rejected").length;
+  // Statistik berasal dari agregasi server (tetap akurat untuk data besar)
+  const aktifCount = stats ? stats.pending + stats.in_progress : 0;
+  const selesaiCount = stats?.resolved ?? 0;
+  const ditolakCount = stats?.rejected ?? 0;
+  const isSyncing =
+    isLoadingReports || (isLoadingStats && stats === null);
+  const displayError = reportsError || statsError;
 
   const navigateTo = (route: string): void => {
     router.push(route as any);
@@ -306,7 +357,7 @@ export default function HomeScreen() {
         contentContainerStyle={{ paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
-            refreshing={isLoadingReports}
+            refreshing={isLoadingStats || isRefreshingReports}
             onRefresh={() => {
               refreshReports();
               getWeather()
@@ -460,7 +511,7 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-          {isLoadingReports && (
+          {isSyncing && (
             <View
               style={{
                 flexDirection: "row",
@@ -476,7 +527,7 @@ export default function HomeScreen() {
             </View>
           )}
 
-          {reportsError && (
+          {displayError && (
             <View
               style={{
                 flexDirection: "row",
@@ -492,7 +543,7 @@ export default function HomeScreen() {
               }}
             >
               <Text style={{ flex: 1, fontSize: 12, color: theme.dangerText }}>
-                {reportsError}
+                {displayError}
               </Text>
               <Pressable onPress={refreshReports}>
                 <Text
@@ -508,14 +559,39 @@ export default function HomeScreen() {
             </View>
           )}
 
+          {offlineNotice && !displayError && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                marginVertical: 8,
+                padding: 10,
+                borderRadius: 12,
+                backgroundColor: theme.infoBg,
+              }}
+            >
+              <Ionicons
+                name="cloud-offline-outline"
+                size={15}
+                color={theme.infoText}
+              />
+              <Text
+                style={{ flex: 1, fontSize: 12, color: theme.infoText }}
+              >
+                {offlineNotice}
+              </Text>
+            </View>
+          )}
+
           <FlatList
-            data={reports.slice(0, 5)}
+            data={homeReports}
             renderItem={({ item }) => <ReportCard item={item} />}
             keyExtractor={(item) => item.id}
             scrollEnabled={false}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={
-              !isLoadingReports ? (
+              !isSyncing ? (
                 <View
                   style={[
                     styles.card,

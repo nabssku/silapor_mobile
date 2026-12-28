@@ -2,24 +2,68 @@
 // HALAMAN KATEGORI
 // =============================================
 
-import { View, Text, FlatList, Pressable } from "react-native";
+import { ActivityIndicator, View, Text, FlatList, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { useReports } from "../../context/ReportContext";
+import { useCatalog } from "../../context/CatalogContext";
+import { useAuth } from "../../context/AuthContext";
+import { useNetwork } from "../../context/NetworkContext";
 
-import { dummyCategories } from "../../constants/data";
 import { Category } from "../../types";
 import {
-  countReportsByCategory,
+  fetchCategoryReportCounts,
   categoryColors,
   getCategoryIcon,
 } from "../../functions";
 
 export default function KategoriScreen() {
   const router = useRouter();
-  const { styles } = useTheme();
-  const { reports } = useReports();
+  const { theme, styles } = useTheme();
+  const { user } = useAuth();
+  const { isOnline } = useNetwork();
+  const { categories, isLoading, error, refreshCatalog } = useCatalog();
+  const userId = user?.id ?? null;
+
+  const [counts, setCounts] = useState<Record<number, number> | null>(null);
+  const [countsError, setCountsError] = useState<string | null>(null);
+  const [isLoadingCounts, setIsLoadingCounts] = useState(false);
+
+  const refreshCounts = useCallback(async () => {
+    setIsLoadingCounts(true);
+    setCountsError(null);
+    try {
+      setCounts(await fetchCategoryReportCounts(userId));
+    } catch (err) {
+      setCountsError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memuat jumlah laporan per kategori."
+      );
+    } finally {
+      setIsLoadingCounts(false);
+    }
+  }, [userId]);
+
+  // Segarkan hitungan saat halaman dibuka kembali (misal setelah membuat laporan)
+  useFocusEffect(
+    useCallback(() => {
+      refreshCounts();
+    }, [refreshCounts])
+  );
+
+  // Muat ulang hitungan saat koneksi kembali online
+  useEffect(() => {
+    if (isOnline && userId) {
+      refreshCounts();
+    }
+  }, [isOnline, userId, refreshCounts]);
+
+  const refreshAll = () => {
+    refreshCatalog();
+    refreshCounts();
+  };
 
   const renderCategory = ({
     item,
@@ -29,7 +73,7 @@ export default function KategoriScreen() {
     index: number;
   }) => {
     const color = categoryColors[index % categoryColors.length];
-    const count = countReportsByCategory(item.id, reports);
+    const count = counts ? counts[item.id] ?? 0 : "–";
 
     return (
       <Pressable
@@ -83,6 +127,8 @@ export default function KategoriScreen() {
     );
   };
 
+  const displayError = error || countsError;
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -95,16 +141,60 @@ export default function KategoriScreen() {
           </Text>
         </View>
         <Text style={styles.headerSubtitle}>
-          {dummyCategories.length} kategori tersedia
+          {isLoading && categories.length === 0
+            ? "Memuat kategori..."
+            : `${categories.length} kategori tersedia`}
         </Text>
       </View>
 
+      {displayError && (
+        <View
+          style={[
+            styles.card,
+            {
+              marginHorizontal: 20,
+              marginTop: 16,
+              marginBottom: 0,
+              backgroundColor: theme.dangerBg,
+            },
+          ]}
+        >
+          <Text style={{ fontSize: 13, color: theme.dangerText }}>
+            {displayError}
+          </Text>
+          <Pressable
+            onPress={refreshAll}
+            accessibilityRole="button"
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ fontWeight: "700", color: theme.dangerText }}>
+              Coba lagi
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
-        data={dummyCategories}
+        data={categories}
         renderItem={renderCategory}
         keyExtractor={(item) => item.id.toString()}
+        refreshing={isLoading || isLoadingCounts}
+        onRefresh={refreshAll}
         contentContainerStyle={{ paddingTop: 16, paddingBottom: 30 }}
         showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          isLoading ? (
+            <ActivityIndicator
+              size="large"
+              color={theme.primary}
+              style={{ marginTop: 40 }}
+            />
+          ) : error ? undefined : (
+            <Text style={[styles.emptyText, { paddingHorizontal: 20 }]}>
+              Belum ada kategori kerusakan.
+            </Text>
+          )
+        }
       />
     </View>
   );

@@ -17,8 +17,9 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useReports } from "../../context/ReportContext";
+import { useCatalog } from "../../context/CatalogContext";
+import { useNetwork } from "../../context/NetworkContext";
 
-import { dummyCategories, dummyLocations } from "../../constants/data";
 import {
   Category,
   DeviceLocation,
@@ -48,6 +49,14 @@ export default function BuatLaporanScreen() {
   const router = useRouter();
   const { theme, styles } = useTheme();
   const { addReport } = useReports();
+  const { isOnline } = useNetwork();
+  const {
+    categories,
+    locations,
+    isLoading: isCatalogLoading,
+    error: catalogError,
+    refreshCatalog,
+  } = useCatalog();
 
   const [judul, setJudul] = useState("");
   const [deskripsi, setDeskripsi] = useState("");
@@ -92,13 +101,23 @@ export default function BuatLaporanScreen() {
     setErrorMessage(null);
     if (!validateForm()) return;
 
+    const category = categories.find((c) => c.id === selectedCategory);
+    const location = locations.find((l) => l.id === selectedLocation);
+    if (!category || !location) {
+      showError(
+        "Error",
+        "Kategori atau lokasi yang dipilih sudah tidak tersedia. Silakan pilih ulang."
+      );
+      return;
+    }
+
     const cleanTitle = judul.trim();
     setIsSubmitting(true);
     const result = await addReport({
       title: cleanTitle,
       description: deskripsi,
-      categoryId: selectedCategory!,
-      locationId: selectedLocation!,
+      category,
+      location,
       priority,
       gps,
       photoUri,
@@ -115,6 +134,25 @@ export default function BuatLaporanScreen() {
     }
 
     successFeedback();
+
+    // Laporan masuk antrean offline: notifikasi dikirim setelah sinkron berhasil
+    if (result.queued) {
+      const queuedMessage = `Laporan "${cleanTitle}" disimpan di perangkat dan akan dikirim otomatis saat koneksi internet tersedia.`;
+      if (Platform.OS === "web") {
+        if (
+          typeof window !== "undefined" &&
+          typeof window.alert === "function"
+        ) {
+          window.alert(queuedMessage);
+        }
+        navigateToIndex();
+        return;
+      }
+      Alert.alert("Tersimpan Offline 📥", queuedMessage, [
+        { text: "OK", onPress: navigateToIndex },
+      ], { cancelable: false });
+      return;
+    }
 
     // Modul 6: Notif lokal instan (tap -> detail laporan) + Remote Push ke semua Teknisi
     if (result.report) {
@@ -144,6 +182,50 @@ export default function BuatLaporanScreen() {
       [{ text: "OK", onPress: navigateToIndex }],
       { cancelable: false }
     );
+  };
+
+  const renderCatalogField = (
+    items: (Category | Location)[],
+    selectedId: number | null,
+    onSelect: (id: number) => void,
+    emptyMessage: string
+  ) => {
+    if (isCatalogLoading && items.length === 0) {
+      return (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <ActivityIndicator size="small" color={theme.primary} />
+          <Text style={{ fontSize: 13, color: theme.textSecondary }}>
+            Memuat data...
+          </Text>
+        </View>
+      );
+    }
+    if (catalogError && items.length === 0) {
+      return (
+        <View>
+          <Text style={{ fontSize: 13, color: theme.dangerText }}>
+            {catalogError}
+          </Text>
+          <Pressable
+            onPress={refreshCatalog}
+            accessibilityRole="button"
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ fontWeight: "700", color: theme.dangerText }}>
+              Coba lagi
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+    if (items.length === 0) {
+      return (
+        <Text style={{ fontSize: 13, color: theme.textSecondary }}>
+          {emptyMessage}
+        </Text>
+      );
+    }
+    return renderChips(items, selectedId, onSelect);
   };
 
   const renderChips = <T extends Category | Location>(
@@ -205,6 +287,37 @@ export default function BuatLaporanScreen() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
+        {!isOnline && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: theme.warningBg,
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
+            }}
+          >
+            <Ionicons
+              name="cloud-offline-outline"
+              size={18}
+              color={theme.warningText}
+            />
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 13,
+                color: theme.warningText,
+                fontWeight: "600",
+              }}
+            >
+              Tidak ada koneksi — laporan akan disimpan dan dikirim otomatis
+              saat online.
+            </Text>
+          </View>
+        )}
+
         {errorMessage && (
           <View
             style={{
@@ -308,7 +421,12 @@ export default function BuatLaporanScreen() {
           >
             Kategori Kerusakan *
           </Text>
-          {renderChips(dummyCategories, selectedCategory, setSelectedCategory)}
+          {renderCatalogField(
+            categories,
+            selectedCategory,
+            setSelectedCategory,
+            "Belum ada kategori. Admin dapat menambahkannya di menu Kategori & Lokasi."
+          )}
         </View>
 
         {/* Lokasi */}
@@ -323,7 +441,12 @@ export default function BuatLaporanScreen() {
           >
             Lokasi *
           </Text>
-          {renderChips(dummyLocations, selectedLocation, setSelectedLocation)}
+          {renderCatalogField(
+            locations,
+            selectedLocation,
+            setSelectedLocation,
+            "Belum ada lokasi. Admin dapat menambahkannya di menu Kategori & Lokasi."
+          )}
         </View>
 
         {/* Prioritas */}
@@ -421,14 +544,14 @@ export default function BuatLaporanScreen() {
               <Text
                 style={{ color: "#ffffff", fontSize: 16, fontWeight: "bold" }}
               >
-                Mengirim Laporan...
+                {isOnline ? "Mengirim Laporan..." : "Menyimpan Laporan..."}
               </Text>
             </>
           ) : (
             <Text
               style={{ color: "#ffffff", fontSize: 16, fontWeight: "bold" }}
             >
-              Kirim Laporan
+              {isOnline ? "Kirim Laporan" : "Simpan Laporan (Offline)"}
             </Text>
           )}
         </Pressable>

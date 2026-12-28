@@ -12,13 +12,16 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTheme } from "../../../context/ThemeContext";
 import { useReports } from "../../../context/ReportContext";
+import {
+  PaginatedReportFilter,
+  usePaginatedReports,
+} from "../../../hooks/usePaginatedReports";
 
 import { Report, ReportStatus } from "../../../types";
 import {
-  filterByStatus,
   getStatusLabel,
   getStatusColor,
   getPriorityColor,
@@ -40,23 +43,79 @@ const filterTabs: {
 export default function LaporanScreen() {
   const router = useRouter();
   const { theme, styles } = useTheme();
-  const { reports, isLoadingReports, reportsError, refreshReports } =
-    useReports();
   const { categoryId } = useLocalSearchParams<{ categoryId?: string }>();
+  const { pendingReports, findPendingReport } = useReports();
   const [activeFilter, setActiveFilter] = useState<
     ReportStatus | "semua" | "aktif"
   >("semua");
 
-  let filteredReports = filterByStatus(reports, activeFilter);
-  if (categoryId) {
-    filteredReports = filteredReports.filter(
-      (r) => r.category?.id === Number(categoryId)
-    );
-  }
+  const filter = useMemo<PaginatedReportFilter>(
+    () => ({
+      statuses:
+        activeFilter === "semua"
+          ? null
+          : activeFilter === "aktif"
+            ? ["pending", "in_progress"]
+            : [activeFilter],
+      categoryId: categoryId ? Number(categoryId) || null : null,
+    }),
+    [activeFilter, categoryId]
+  );
+
+  const {
+    reports,
+    total,
+    isLoading,
+    isRefreshing,
+    isLoadingMore,
+    hasMore,
+    error,
+    fromCache,
+    offlineNotice,
+    refresh,
+    loadMore,
+  } = usePaginatedReports({ filter, pageSize: 25 });
+
+  const mergedReports = useMemo(() => {
+    const parsedCategoryId = filter.categoryId ?? null;
+    const includePending =
+      activeFilter === "semua" ||
+      activeFilter === "aktif" ||
+      activeFilter === "pending";
+    const localDrafts = includePending
+      ? [...pendingReports]
+          .reverse()
+          .filter(
+            (item) =>
+              parsedCategoryId === null ||
+              item.category?.id === parsedCategoryId
+          )
+      : [];
+    const seen = new Set(localDrafts.map((item) => item.id));
+    return [...localDrafts, ...reports.filter((item) => !seen.has(item.id))];
+  }, [pendingReports, reports, activeFilter, filter.categoryId]);
 
   const renderReportItem = ({ item }: { item: Report }) => {
     const statusColor = getStatusColor(item.status);
     const priorityColor = getPriorityColor(item.priority);
+    const isLocalDraft = item.id.startsWith("temp-");
+    const pendingInfo = isLocalDraft ? findPendingReport(item.id) : undefined;
+    const isFailed = pendingInfo?.status === "failed";
+    const statusBadgeBg = isLocalDraft
+      ? isFailed
+        ? theme.dangerBg
+        : theme.warningBg
+      : statusColor.bg;
+    const statusBadgeText = isLocalDraft
+      ? isFailed
+        ? theme.dangerText
+        : theme.warningText
+      : statusColor.text;
+    const statusBadgeLabel = isLocalDraft
+      ? isFailed
+        ? "Gagal Sinkronisasi"
+        : "Menunggu Sinkronisasi"
+      : getStatusLabel(item.status);
 
     return (
       <Pressable
@@ -83,9 +142,13 @@ export default function LaporanScreen() {
                 {item.priority.charAt(0).toUpperCase() + item.priority.slice(1)}
               </Text>
             </View>
-            <View style={[styles.badge, { backgroundColor: statusColor.bg }]}>
-              <Text style={[styles.badgeText, { color: statusColor.text }]}>
-                {getStatusLabel(item.status)}
+            <View
+              style={[styles.badge, { backgroundColor: statusBadgeBg }]}
+            >
+              <Text
+                style={[styles.badgeText, { color: statusBadgeText }]}
+              >
+                {statusBadgeLabel}
               </Text>
             </View>
           </View>
@@ -169,7 +232,11 @@ export default function LaporanScreen() {
           </Text>
         </View>
         <Text style={styles.headerSubtitle}>
-          {filteredReports.length} laporan ditemukan
+          {total != null
+            ? `${total} laporan ditemukan`
+            : isLoading
+              ? "Memuat laporan..."
+              : `${reports.length} laporan dimuat`}
         </Text>
       </View>
 
@@ -213,7 +280,7 @@ export default function LaporanScreen() {
         ))}
       </View>
 
-      {isLoadingReports && (
+      {isLoading && (
         <View
           style={{
             flexDirection: "row",
@@ -225,12 +292,12 @@ export default function LaporanScreen() {
         >
           <ActivityIndicator size="small" color={theme.primary} />
           <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-            Menyinkronkan laporan dari Supabase...
+            Memuat laporan dari Supabase...
           </Text>
         </View>
       )}
 
-      {reportsError && (
+      {error && (
         <View
           style={{
             flexDirection: "row",
@@ -247,9 +314,9 @@ export default function LaporanScreen() {
           }}
         >
           <Text style={{ flex: 1, fontSize: 12, color: theme.dangerText }}>
-            {reportsError}
+            {error}
           </Text>
-          <Pressable onPress={refreshReports}>
+          <Pressable onPress={refresh}>
             <Text
               style={{
                 fontSize: 12,
@@ -263,23 +330,98 @@ export default function LaporanScreen() {
         </View>
       )}
 
+      {offlineNotice && !error && (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            marginHorizontal: 20,
+            marginBottom: 8,
+            padding: 10,
+            borderRadius: 12,
+            backgroundColor: theme.infoBg,
+          }}
+        >
+          <Ionicons
+            name="cloud-offline-outline"
+            size={15}
+            color={theme.infoText}
+          />
+          <Text style={{ flex: 1, fontSize: 12, color: theme.infoText }}>
+            {offlineNotice}
+          </Text>
+        </View>
+      )}
+
       <FlatList
-        data={filteredReports}
+        data={mergedReports}
         renderItem={renderReportItem}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 30 }}
         refreshControl={
           <RefreshControl
-            refreshing={isLoadingReports}
-            onRefresh={refreshReports}
+            refreshing={isRefreshing}
+            onRefresh={refresh}
             tintColor={theme.primary}
           />
         }
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          isLoadingMore ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                paddingVertical: 16,
+              }}
+            >
+              <ActivityIndicator size="small" color={theme.primary} />
+              <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                Memuat laporan berikutnya...
+              </Text>
+            </View>
+          ) : fromCache && offlineNotice ? (
+            <Text
+              style={{
+                textAlign: "center",
+                fontSize: 12,
+                color: theme.textSecondary,
+                paddingVertical: 16,
+                paddingHorizontal: 20,
+              }}
+            >
+              {offlineNotice}
+            </Text>
+          ) : !error && mergedReports.length > 0 && !hasMore ? (
+            <Text
+              style={{
+                textAlign: "center",
+                fontSize: 12,
+                color: theme.textSecondary,
+                paddingVertical: 16,
+              }}
+            >
+              Semua laporan sudah dimuat
+            </Text>
+          ) : undefined
+        }
         ListEmptyComponent={
-          <Text style={styles.emptyText}>
-            Tidak ada laporan dengan status ini
-          </Text>
+          isLoading ? (
+            <ActivityIndicator
+              size="large"
+              color={theme.primary}
+              style={{ marginTop: 40 }}
+            />
+          ) : error ? undefined : (
+            <Text style={styles.emptyText}>
+              Tidak ada laporan dengan status ini
+            </Text>
+          )
         }
       />
     </View>

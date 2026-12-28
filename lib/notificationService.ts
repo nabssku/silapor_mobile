@@ -3,6 +3,7 @@
 // =============================================
 
 import { Platform } from "react-native";
+import { isOnlineSnapshot } from "./network";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import Constants, { ExecutionEnvironment } from "expo-constants";
@@ -166,6 +167,12 @@ export async function registerAndSyncPushToken(): Promise<string | null> {
 // 5. Hapus token perangkat saat user logout agar notif akun lama tidak masuk lagi
 export async function unregisterCurrentPushToken(): Promise<void> {
   if (Platform.OS === "web" || !cachedPushToken) return;
+
+  // Saat offline jangan tunggu request jaringan; token lokal tetap dibuang
+  if (!isOnlineSnapshot()) {
+    cachedPushToken = null;
+    return;
+  }
 
   try {
     await supabase
