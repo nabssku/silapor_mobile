@@ -20,6 +20,7 @@ import { useTheme } from "../../../context/ThemeContext";
 import { useAuth } from "../../../context/AuthContext";
 import { useReports } from "../../../context/ReportContext";
 import { useNetwork } from "../../../context/NetworkContext";
+import { ReportStatus } from "../../../types";
 
 import {
   formatTanggal,
@@ -60,6 +61,9 @@ export default function DetailScreen() {
   const { isOnline, isReady: isNetworkReady } = useNetwork();
 
   const [isUpdating, setIsUpdating] = useState(false);
+  const [updatingTarget, setUpdatingTarget] = useState<ReportStatus | null>(
+    null
+  );
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRetryingPending, setIsRetryingPending] = useState(false);
   const [isLoadingDetail, setIsLoadingDetail] = useState(Boolean(id));
@@ -231,6 +235,8 @@ export default function DetailScreen() {
   const statusColor = getStatusColor(report.status);
   const priorityColor = getPriorityColor(report.priority);
   const isResolved = report.status === "resolved";
+  const isRejected = report.status === "rejected";
+  const canReopen = isResolved || isRejected;
   const isTemp = report.id.startsWith("temp-");
   const pendingInfo = isTemp ? findPendingReport(report.id) : undefined;
   const pendingFailed = pendingInfo?.status === "failed";
@@ -253,11 +259,13 @@ export default function DetailScreen() {
     );
   };
 
-  const handleToggleResolve = async () => {
+  const handleStatusChange = async (nextStatus: ReportStatus) => {
     if (!canManageStatus || isUpdating || isDeleting || isTemp) return;
+    if (report.status === nextStatus) return;
     setIsUpdating(true);
-    const nextStatus = isResolved ? "pending" : "resolved";
+    setUpdatingTarget(nextStatus);
     const result = await updateReportStatus(report.id, nextStatus);
+    setUpdatingTarget(null);
     setIsUpdating(false);
 
     if (!result.success) {
@@ -279,6 +287,74 @@ export default function DetailScreen() {
         status: nextStatus,
       });
     }
+  };
+
+  const handleRejectPress = () => {
+    if (!canManageStatus || isUpdating || isDeleting || isTemp) return;
+    const message = `Yakin menolak laporan "${report.title}"? Pelapor akan menerima pemberitahuan bahwa laporan ditolak.`;
+    if (Platform.OS === "web") {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.confirm === "function" &&
+        window.confirm(message)
+      ) {
+        void handleStatusChange("rejected");
+      }
+      return;
+    }
+    Alert.alert("Tolak Laporan", message, [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Tolak",
+        style: "destructive",
+        onPress: () => {
+          void handleStatusChange("rejected");
+        },
+      },
+    ]);
+  };
+
+  const renderStatusButton = (
+    label: string,
+    icon: keyof typeof Ionicons.glyphMap,
+    target: ReportStatus,
+    backgroundColor: string,
+    onPress?: () => void
+  ) => {
+    const disabled = isUpdating || isDeleting || isTemp;
+    const busy = updatingTarget === target;
+    return (
+      <Pressable
+        key={target}
+        onPress={onPress ?? (() => void handleStatusChange(target))}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        style={{
+          flexGrow: 1,
+          flexBasis: 96,
+          backgroundColor,
+          borderRadius: 12,
+          paddingHorizontal: 10,
+          paddingVertical: 13,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 5,
+          opacity: disabled ? 0.7 : 1,
+        }}
+      >
+        {busy ? (
+          <ActivityIndicator size="small" color="#ffffff" />
+        ) : (
+          <Ionicons name={icon} size={16} color="#ffffff" />
+        )}
+        <Text style={{ color: "#ffffff", fontWeight: "700", fontSize: 12 }}>
+          {label}
+        </Text>
+      </Pressable>
+    );
   };
 
   const handleScheduleReminder = async () => {
@@ -901,40 +977,44 @@ export default function DetailScreen() {
           )}
         </View>
 
-        {/* Aksi Cloud: Update Status khusus Teknisi, Hapus khusus Pemilik */}
+        {/* Aksi Cloud: Update Status khusus Teknisi/Admin, Hapus khusus Pemilik */}
         {(canManageStatus || isOwner) && (
-          <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
+          <View style={{ gap: 10, marginBottom: 14 }}>
             {canManageStatus && (
-              <Pressable
-                onPress={handleToggleResolve}
-                disabled={isUpdating || isDeleting || isTemp}
-                style={{
-                  flex: 1,
-                  backgroundColor: isResolved ? theme.warning : theme.success,
-                  borderRadius: 12,
-                  padding: 14,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                  opacity: isUpdating || isTemp ? 0.7 : 1,
-                }}
-              >
-                {isUpdating ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                {canReopen ? (
+                  renderStatusButton(
+                    "Buka Kembali",
+                    "refresh",
+                    "pending",
+                    theme.warning
+                  )
                 ) : (
-                  <Ionicons
-                    name={isResolved ? "refresh" : "checkmark-done"}
-                    size={18}
-                    color="#ffffff"
-                  />
+                  <>
+                    {report.status === "pending" &&
+                      renderStatusButton(
+                        "Proses",
+                        "play",
+                        "in_progress",
+                        theme.primary
+                      )}
+                    {report.status !== "resolved" &&
+                      renderStatusButton(
+                        "Selesai",
+                        "checkmark-done",
+                        "resolved",
+                        theme.success
+                      )}
+                    {renderStatusButton(
+                      "Tolak",
+                      "close-circle-outline",
+                      "rejected",
+                      theme.danger,
+                      handleRejectPress
+                    )}
+                  </>
                 )}
-                <Text
-                  style={{ color: "#ffffff", fontWeight: "700", fontSize: 13 }}
-                >
-                  {isResolved ? "Buka Kembali" : "Tandai Selesai"}
-                </Text>
-              </Pressable>
+              </View>
             )}
 
             {isOwner && (
@@ -942,7 +1022,6 @@ export default function DetailScreen() {
                 onPress={handleDeletePress}
                 disabled={isDeleting || isUpdating || (isTemp && pendingBusy)}
                 style={{
-                  flex: canManageStatus ? undefined : 1,
                   backgroundColor: theme.danger,
                   borderRadius: 12,
                   paddingHorizontal: 18,

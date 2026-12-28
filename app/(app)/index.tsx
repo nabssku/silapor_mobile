@@ -35,6 +35,17 @@ import {
   getWeather,
 } from "../../functions";
 
+// Ringkas angka besar agar tidak merusak layout kartu statistik
+// Contoh: 77456 -> "77K", 1250000 -> "1,3M"
+const formatCompactCount = (value: number): string => {
+  if (!Number.isFinite(value)) return "0";
+  const abs = Math.abs(value);
+  if (abs < 1000) return String(value);
+  if (abs < 1_000_000) return `${Math.floor(value / 1000)}K`;
+  const millions = (value / 1_000_000).toFixed(1).replace(/\.0$/, "");
+  return `${millions.replace(".", ",")}M`;
+};
+
 const renderStatCard = (
   label: string,
   value: number,
@@ -43,7 +54,9 @@ const renderStatCard = (
 ) => {
   return (
     <View style={[styles.statCard, { backgroundColor: color }]} key={label}>
-      <Text style={styles.statNumber}>{value}</Text>
+      <Text style={styles.statNumber} numberOfLines={1}>
+        {formatCompactCount(value)}
+      </Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
