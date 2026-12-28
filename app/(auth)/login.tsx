@@ -504,6 +504,31 @@ export default function LoginScreen() {
             </Pressable>
           </View>
 
+          {!isRegistering && (
+            <Pressable
+              onPress={() => {
+                resetFeedback();
+                router.push("/(auth)/lupa-password" as any);
+              }}
+              disabled={isSubmitting}
+              hitSlop={8}
+              style={{
+                alignSelf: "flex-end",
+                marginTop: -10,
+                marginBottom: 16,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "600",
+                  color: theme.primary,
+                }}
+              >
+                Lupa password?
+              </Text>
+            </Pressable>
+          )}
 
           <Pressable
             onPress={handleAuth}

@@ -38,7 +38,7 @@ function resolveNotificationScreen(rawData: unknown): string {
 
 function AppNavigation() {
   const { isDark, theme } = useTheme();
-  const { session, role, isLoading } = useAuth();
+  const { session, role, isLoading, isRecovering } = useAuth();
   const { refreshReports } = useReports();
   const segments = useSegments();
   const router = useRouter();
@@ -79,7 +79,9 @@ function AppNavigation() {
     isNavReady &&
     !isLoading &&
     ((!session && !inAuthGroup && !inPublicRoute) ||
-      (Boolean(session) && (inAuthGroup || isOnWrongHome)));
+      (Boolean(session) &&
+        !isRecovering &&
+        (inAuthGroup || isOnWrongHome)));
 
   // Route Protection Guard & Role-Based Home Redirect
   useEffect(() => {
@@ -93,12 +95,14 @@ function AppNavigation() {
     }
 
     // RULE 3: Sudah login di halaman auth, atau berada di halaman milik role lain -> arahkan ke beranda sesuai role
-    if (session && (inAuthGroup || isOnWrongHome)) {
+    // Kecuali sedang proses reset password
+    if (session && !isRecovering && (inAuthGroup || isOnWrongHome)) {
       router.replace(defaultHomeRoute as any);
     }
   }, [
     session,
     isLoading,
+    isRecovering,
     inAuthGroup,
     inPublicRoute,
     isOnWrongHome,

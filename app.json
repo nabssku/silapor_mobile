@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "SiLapor Mobile",
@@ -48,6 +49,18 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#0f172a"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": [
+              "arm64-v8a"
+            ],
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
         }
       ]
     ],

@@ -15,7 +15,7 @@ export function getWeather(): Promise<WeatherResponse> {
     return new Promise((resolve, reject) => {
         fetch(API_URL)
             .then((response) => {
-                // Kalau server balas error (404, 500, dll), lempar ke .catch()
+            // Kalau server balas error (404, 500, dll), lempar ke .catch()
                 if (!response.ok) {
                     throw new Error(`Server error (status ${response.status})`);
                 }

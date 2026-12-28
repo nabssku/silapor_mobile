@@ -1,6 +1,6 @@
 // =============================================
 // AUTH CONTEXT & HOOKS — Modul 4: Global Auth State & Real-time Session
-// Menerapkan: Rehidrasi Sesi SecureStore & onAuthStateChange()
+// Menerapkan: Rehidrasi Sesi SecureStore, onAuthStateChange() & Reset Password OTP
 // =============================================
 
 import React, {
@@ -38,11 +38,17 @@ interface AuthContextType {
   user: User | null;
   role: UserRole;
   isLoading: boolean;
+  isRecovering: boolean;
   suspensionNotice: string | null;
   clearSuspensionNotice: () => void;
   signIn: (email: string, password: string) => Promise<AuthActionResult>;
   signUp: (params: SignUpParams) => Promise<AuthActionResult>;
-
+  requestPasswordReset: (email: string) => Promise<AuthActionResult>;
+  resetPassword: (
+    email: string,
+    code: string,
+    newPassword: string
+  ) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
 }
 
@@ -66,6 +72,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isSessionLoading, setIsSessionLoading] = useState<boolean>(true);
+  const [isRecovering, setIsRecovering] = useState<boolean>(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [checkedUserId, setCheckedUserId] = useState<string | null>(null);
   const [suspensionNotice, setSuspensionNotice] = useState<string | null>(null);
@@ -223,6 +230,50 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
   };
 
+  // Kirim kode OTP reset password ke email
+  const requestPasswordReset = async (
+    email: string
+  ): Promise<AuthActionResult> => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    return { error: error ? error.message : null };
+  };
+
+  // Verifikasi kode OTP lalu simpan password baru
+  const resetPassword = async (
+    email: string,
+    code: string,
+    newPassword: string
+  ): Promise<AuthActionResult> => {
+    setSuspensionNotice(null);
+    // Tahan redirect selama password belum selesai diganti
+    setIsRecovering(true);
+
+    try {
+      const { error: otpError } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code.trim(),
+        type: "recovery",
+      });
+      if (otpError) {
+        return { error: otpError.message };
+      }
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (updateError) {
+        // Kode sudah terpakai, jadi sesi dibuang dan user minta kode baru
+        await unregisterCurrentPushToken();
+        await supabase.auth.signOut({ scope: "local" });
+        return { error: updateError.message + " Silakan minta kode baru." };
+      }
+
+      return { error: null };
+    } finally {
+      setIsRecovering(false);
+    }
+  };
+
   const signOut = async (): Promise<void> => {
     // Modul 6: Hapus push token perangkat agar tidak lagi menerima notif akun lama
     await unregisterCurrentPushToken();
@@ -241,10 +292,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         user,
         role,
         isLoading,
+        isRecovering,
         suspensionNotice,
         clearSuspensionNotice: () => setSuspensionNotice(null),
         signIn,
         signUp,
+        requestPasswordReset,
+        resetPassword,
         signOut,
       }}
     >
