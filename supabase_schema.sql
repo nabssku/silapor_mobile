@@ -64,3 +64,44 @@ ALTER TABLE public.reports
 
 -- Paksa PostgREST memuat ulang skema agar kolom baru langsung dikenali
 NOTIFY pgrst, 'reload schema';
+
+-- =============================================
+-- 5. STORAGE FOTO BUKTI
+-- Bucket publik: siapa pun yang punya URL foto bisa melihatnya (termasuk teknisi).
+-- Upload dan hapus hanya boleh di folder milik sendiri: <user_id>/<nama file>.
+-- Aman dijalankan berulang kali.
+-- =============================================
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'report-photos', 'report-photos', true, 10485760,
+  ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/heic']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = EXCLUDED.public,
+  file_size_limit = EXCLUDED.file_size_limit,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "Users can upload own report photos" ON storage.objects;
+CREATE POLICY "Users can upload own report photos"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'report-photos'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- SELECT dibutuhkan oleh API hapus Storage
+DROP POLICY IF EXISTS "Users can view own report photos" ON storage.objects;
+CREATE POLICY "Users can view own report photos"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'report-photos'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+DROP POLICY IF EXISTS "Users can delete own report photos" ON storage.objects;
+CREATE POLICY "Users can delete own report photos"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'report-photos'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
